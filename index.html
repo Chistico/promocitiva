@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Promocitiva — Tu presencia importa</title>
+  <meta name="theme-color" content="#0ea5e9" />
+  <link rel="manifest" href="./manifest.json" />
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-[70] px-4 py-2.5 rounded-xl bg-sky-400 text-slate-950 font-semibold text-sm shadow-xl"></div>
+
+  <!-- Header -->
+  <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-sky-500/20">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <img id="brandLogoImg" src="./logo-promocitiva.jpg" alt="Logo Promocitiva"
+          class="h-11 w-11 rounded-full object-cover border border-sky-400/60 bg-slate-950 shrink-0" />
+        <div>
+          <h1 class="font-extrabold text-lg leading-tight tracking-tight">Promocitiva</h1>
+          <p class="text-xs text-sky-300 font-medium">Tu presencia importa</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 text-sm">
+        <div class="px-3 py-1.5 rounded-lg bg-slate-800 border border-sky-500/30 flex items-center gap-2">
+          <span class="text-slate-400">BCV:</span>
+          <input id="rateInput" type="number" step="0.01" disabled class="w-20 bg-transparent font-bold text-amber-400 focus:outline-none" />
+          <span id="rateBadge" class="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-semibold">Auto</span>
+          <button id="saveRateBtn" onclick="saveRateManual()" class="hidden px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-bold text-xs">OK</button>
+        </div>
+        <button onclick="syncBcvRate(true)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs">Sync BCV</button>
+        <button onclick="openMerchantLogin()" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">Mi Tienda</button>
+        <button onclick="openAdminLogin()" class="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold">Admin</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6 space-y-8">
+    <!-- Búsqueda y acciones -->
+    <section class="space-y-3">
+      <div class="flex flex-col sm:flex-row gap-3">
+        <input id="searchInput" oninput="renderStores()" placeholder="Buscar comercio, producto o rubro..."
+          class="flex-1 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-800 focus:border-sky-400 focus:outline-none" />
+        <div class="flex gap-2">
+          <button onclick="openRegisterStore()" class="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-sm font-bold">+ Registrar</button>
+          <button onclick="toggleJobsSection()" class="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-bold">Empleos</button>
+        </div>
+      </div>
+      <div id="categoryChips" class="flex flex-wrap gap-2"></div>
+    </section>
+
+    <!-- Ranking de tiendas -->
+    <section>
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-xl font-bold">Ranking de Comercios</h2>
+        <span id="cloudStatus" class="text-xs text-sky-300/80">Modo local (listo para Supabase)</span>
+      </div>
+      <div id="storesGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- Bolsa de empleo -->
+    <section id="jobsSection" class="hidden bg-slate-900 border border-sky-500/30 rounded-2xl p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-lg font-bold">Bolsa de Empleo</h2>
+        <button onclick="toggleJobsSection()" class="text-xs text-slate-400 hover:text-white">Ocultar</button>
+      </div>
+      <div id="jobsList" class="grid md:grid-cols-2 gap-3"></div>
+    </section>
+
+    <!-- Portal Mi Tienda -->
+    <section id="merchantPanel" class="hidden bg-slate-900 border border-sky-400/50 rounded-2xl p-5 space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+        <div>
+          <span class="text-xs uppercase tracking-wider text-sky-400 font-semibold">Portal de Autogestión</span>
+          <h2 id="merchantTitle" class="text-xl font-bold"></h2>
+        </div>
+        <div class="flex gap-2">
+          <button id="tabProducts" onclick="switchMerchantTab('products')" class="px-3 py-1.5 rounded-lg bg-sky-600 text-xs font-semibold">Productos</button>
+          <button id="tabJobs" onclick="switchMerchantTab('jobs')" class="px-3 py-1.5 rounded-lg bg-slate-800 text-xs font-semibold">Mis Vacantes</button>
+          <button onclick="logoutMerchant()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">Salir</button>
+        </div>
+      </div>
+
+      <!-- Logo / portada -->
+      <div class="flex flex-wrap items-center gap-3 bg-slate-950/70 p-3 rounded-xl border border-slate-800">
+        <img id="merchantLogoPreview" src="" alt="Logo" class="w-14 h-14 rounded-xl object-cover bg-slate-800" />
+        <div class="flex-1 min-w-[200px] space-y-1">
+          <p class="text-xs font-semibold text-slate-300">Logo o foto característica del negocio</p>
+          <input id="merchantLogoFile" type="file" accept="image/*" onchange="updateMerchantLogo(event)" class="text-xs text-slate-400" />
+        </div>
+      </div>
+
+      <!-- Tab Productos -->
+      <div id="merchantProductsTab" class="space-y-4">
+        <form onsubmit="saveProduct(event)" class="grid md:grid-cols-2 gap-3 bg-slate-950/70 p-4 rounded-xl border border-slate-800">
+          <input type="hidden" id="prodId" />
+          <input id="prodName" required placeholder="Nombre del producto o servicio" class="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700" />
+          <input id="prodPrice" type="number" step="0.01" min="0" required placeholder="Precio USD" class="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700" />
+          <input id="prodImgUrl" placeholder="URL de imagen (opcional)" class="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700" />
+          <input id="prodImgFile" type="file" accept="image/*" class="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm" />
+          <textarea id="prodDesc" rows="2" placeholder="Descripción principal" class="md:col-span-2 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700"></textarea>
+          <textarea id="prodExtra" rows="2" placeholder="Anexos / detalles adicionales" class="md:col-span-2 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700"></textarea>
+          <label class="flex items-center gap-2 text-sm">
+            <input id="prodFeatured" type="checkbox" /> Destacar en vitrina (★)
+          </label>
+          <div class="flex justify-end gap-2">
+            <button type="button" onclick="resetProductForm()" class="px-3 py-2 rounded-lg bg-slate-800 text-sm">Limpiar</button>
+            <button type="submit" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-sm font-semibold">Guardar</button>
+          </div>
+        </form>
+        <div id="merchantProductsList" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+      </div>
+
+      <!-- Tab Vacantes -->
+      <div id="merchantJobsTab" class="hidden space-y-4">
+        <form onsubmit="saveJob(event)" class="grid sm:grid-cols-3 gap-3 bg-slate-950/70 p-4 rounded-xl border border-slate-800">
+          <input id="jobRole" required placeholder="Cargo (ej. Cajero)" class="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700" />
+          <input id="jobSchedule" required placeholder="Horario (ej. Turno tarde)" class="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700" />
+          <div class="flex gap-2">
+            <input id="jobSalary" type="number" step="0.01" placeholder="Salario USD" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700" />
+            <button type="submit" class="px-4 py-2 rounded-lg bg-amber-400 text-slate-950 font-bold text-sm">Publicar</button>
+          </div>
+        </form>
+        <div id="merchantJobsList" class="space-y-2"></div>
+        <h3 class="text-sm font-bold text-slate-300 pt-2">Postulaciones recibidas</h3>
+        <div id="merchantAppsList" class="space-y-2"></div>
+      </div>
+    </section>
+
+    <!-- Panel Admin -->
+    <section id="adminPanel" class="hidden bg-slate-900 border border-amber-400/50 rounded-2xl p-5 space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+        <div>
+          <span class="text-xs uppercase tracking-wider text-amber-400 font-semibold">Control Global</span>
+          <h2 class="text-xl font-bold">Panel de Administrador</h2>
+        </div>
+        <button onclick="logoutAdmin()" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-semibold">Cerrar sesión</button>
+      </div>
+
+      <!-- Categorías -->
+      <div class="bg-slate-950/70 p-4 rounded-xl border border-slate-800 space-y-3">
+        <h3 class="font-bold text-sm">Categorías de negocios</h3>
+        <form onsubmit="addCategory(event)" class="flex gap-2">
+          <input id="newCategoryInput" required placeholder="Nueva categoría (ej. Farmacia)" class="flex-1 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm" />
+          <button type="submit" class="px-4 py-2 rounded-lg bg-amber-400 text-slate-950 font-bold text-sm">Crear</button>
+        </form>
+        <div id="adminCategoriesList" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <!-- Comercios -->
+      <div class="space-y-2">
+        <h3 class="font-bold text-sm">Moderación de comercios</h3>
+        <div id="adminStoresList" class="space-y-2"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal genérico -->
+  <div id="uiModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="uiModalTitle" class="text-lg font-bold"></h3>
+        <button onclick="closeUiModal()" class="px-2.5 py-1 rounded-lg bg-slate-800 text-sm">✕</button>
+      </div>
+      <div id="uiModalBody" class="space-y-3"></div>
+    </div>
+  </div>
+
+  <!-- Modal Catálogo -->
+  <div id="catalogModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-5 space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <img id="modalLogo" src="" alt="" class="w-12 h-12 rounded-xl object-cover bg-slate-800" />
+          <div>
+            <h3 id="modalStoreName" class="text-xl font-bold"></h3>
+            <p id="modalStoreMeta" class="text-xs text-slate-400"></p>
+          </div>
+        </div>
+        <button onclick="closeCatalog()" class="px-2.5 py-1 rounded-lg bg-slate-800">✕</button>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button onclick="copyPromo()" class="px-3 py-1.5 rounded-lg bg-sky-400 text-slate-950 text-xs font-bold">Copiar promo WhatsApp</button>
+        <a id="modalWhatsapp" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg bg-slate-800 text-xs">WhatsApp</a>
+        <a id="modalMaps" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg bg-slate-800 text-xs">Mapa</a>
+      </div>
+      <div id="modalProducts" class="grid sm:grid-cols-2 gap-3"></div>
+    </div>
+  </div>
+
+  <script>
+    const BRAND_NAME = 'Promocitiva';
+    const BRAND_TAGLINE = 'Tu presencia importa';
+    const BRAND_LOGO_URL = './logo-promocitiva.jpg';
+    const BRAND_FALLBACK_SVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><circle cx="100" cy="100" r="96" fill="#0f172a" stroke="#38bdf8" stroke-width="6"/><polygon points="100,42 148,92 100,158 52,92" fill="#0284c7"/><text x="50%" y="56%" dominant-baseline="middle" text-anchor="middle" fill="#facc15" font-size="44" font-family="sans-serif" font-weight="900">P</text></svg>'
+    );
+
+    const CLOUD_CONFIG = {
+      enabled: false,
+      supabaseUrl: 'TU_SUPABASE_URL',
+      supabaseAnonKey: 'TU_SUPABASE_ANON_KEY',
+      authFunction: 'vitrina-auth'
+    };
+
+    const STORAGE_KEY = 'promocitiva_demo_v1';
+    const DEFAULT_LOGO = BRAND_LOGO_URL;
+
+    const DEFAULT_STATE = {
+      rate: 45.5,
+      selectedCategory: 'Todas',
+      isAdmin: false,
+      activeMerchantId: null,
+      currentCatalogId: null,
+      categories: ['Panadería', 'Tecnología', 'Cafetería', 'Servicios'],
+      stores: [
+        {
+          id: 's1', name: 'Panadería La Espiga', category: 'Panadería', pin: 'PAN-101',
+          sponsored: true, approved: true, views: 190, phone: '584120000000',
+          mapUrl: 'https://maps.google.com', logo: BRAND_FALLBACK_SVG,
+          products: [
+            { id: 'p1', name: 'Cachitos de Jamón', priceUsd: 2.0, featured: true, image: '', desc: 'Horneados en la mañana.', extra: 'Combo de 3 por $5.' }
+          ]
+        },
+        {
+          id: 's2', name: 'TecnoCenter', category: 'Tecnología', pin: 'TEC-202',
+          sponsored: false, approved: true, views: 245, phone: '584140000000',
+          mapUrl: 'https://maps.google.com', logo: BRAND_FALLBACK_SVG,
+          products: [
+            { id: 'p2', name: 'Cable USB-C 65W', priceUsd: 6.0, featured: true, image: '', desc: 'Carga rápida.', extra: 'Garantía de 30 días.' }
+          ]
+        },
+        {
+          id: 's3', name: 'Café Colonial El Llano', category: 'Cafetería', pin: 'CAF-303',
+          sponsored: false, approved: false, views: 14, phone: '584160000000',
+          mapUrl: 'https://maps.google.com', logo: BRAND_FALLBACK_SVG, products: []
+        }
+      ],
+      jobs: [
+        { id: 'j1', storeId: 's1', storeName: 'Panadería La Espiga', role: 'Atención al Cliente', schedule: 'Turno mañana', salaryUsd: 120, active: true }
+      ],
+      applications: []
+    };
+
+    let state = loadState();
+    let modalCallback = null;
+
+    // Respaldo automático si logo-promocitiva.jpg aún no está en la carpeta
+    const brandLogoEl = document.getElementById('brandLogoImg');
+    brandLogoEl.addEventListener('error', () => {
+      if (brandLogoEl.src !== BRAND_FALLBACK_SVG) brandLogoEl.src = BRAND_FALLBACK_SVG;
+    });
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? { ...DEFAULT_STATE, ...JSON.parse(raw) } : structuredClone(DEFAULT_STATE);
+      } catch {
+        return structuredClone(DEFAULT_STATE);
+      }
+    }
+
+    function persist() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    function openUiModal(title, html, onSubmit) {
+      document.getElementById('uiModalTitle').textContent = title;
+      document.getElementById('uiModalBody').innerHTML = html;
+      modalCallback = onSubmit || null;
+      document.getElementById('uiModal').classList.remove('hidden');
+      const form = document.querySelector('#uiModalBody form');
+      if (form && modalCallback) {
+        form.onsubmit = (e) => { e.preventDefault(); modalCallback(new FormData(form)); };
+      }
+    }
+
+    function closeUiModal() {
+      document.getElementById('uiModal').classList.add('hidden');
+      modalCallback = null;
+    }
+
+    function fmtBs(usd) {
+      return (Number(usd || 0) * Number(state.rate || 1)).toFixed(2);
+    }
+
+    function renderRate() {
+      const input = document.getElementById('rateInput');
+      const btn = document.getElementById('saveRateBtn');
+      input.value = Number(state.rate).toFixed(2);
+      input.disabled = !state.isAdmin;
+      btn.classList.toggle('hidden', !state.isAdmin);
+    }
+
+    async function syncBcvRate(notify = false) {
+      try {
+        const res = await fetch('https://ve.dolarapi.com/v1/dolares/oficial');
+        if (!res.ok) throw new Error('HTTP');
+        const data = await res.json();
+        const promedio = Number(data?.promedio);
+        if (promedio > 0) {
+          state.rate = promedio;
+          persist();
+          renderRate();
+          renderStores();
+          document.getElementById('rateBadge').textContent = 'BCV Auto';
+          if (notify) showToast(`Tasa BCV sincronizada: Bs ${promedio.toFixed(2)}`);
+          return;
+        }
+      } catch {
+        document.getElementById('rateBadge').textContent = 'Cache';
+        if (notify) showToast('Sin conexión BCV; se mantiene la última tasa.');
+      }
+    }
+
+    function saveRateManual() {
+      if (!state.isAdmin) return;
+      const val = parseFloat(document.getElementById('rateInput').value);
+      if (val > 0) {
+        state.rate = val;
+        persist();
+        renderRate();
+        renderStores();
+        showToast('Tasa manual guardada.');
+      }
+    }
+
+    function renderCategories() {
+      const chips = ['Todas', ...state.categories];
+      document.getElementById('categoryChips').innerHTML = chips.map(cat => {
+        const active = state.selectedCategory === cat;
+        return `<button onclick="selectCategory('${cat.replace(/'/g, "\\'")}')" class="px-3 py-1 rounded-full text-xs font-semibold ${active ? 'bg-sky-400 text-slate-950' : 'bg-slate-900 text-slate-300 border border-slate-800'}">${cat}</button>`;
+      }).join('');
+    }
+
+    function selectCategory(cat) {
+      state.selectedCategory = cat;
+      renderCategories();
+      renderStores();
+    }
+
+    function renderStores() {
+      const q = (document.getElementById('searchInput').value || '').toLowerCase().trim();
+      const list = state.stores
+        .filter(s => s.approved)
+        .filter(s => state.selectedCategory === 'Todas' || s.category === state.selectedCategory)
+        .filter(s => !q || s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q) || s.products.some(p => p.name.toLowerCase().includes(q)))
+        .sort((a, b) => (b.sponsored - a.sponsored) || (b.views - a.views));
+
+      document.getElementById('storesGrid').innerHTML = list.map((s, i) => {
+        const featured = s.products.filter(p => p.featured);
+        return `
+          <article class="bg-slate-900 border ${s.sponsored ? 'border-amber-400/70' : 'border-slate-800'} rounded-2xl p-4 flex flex-col justify-between gap-3">
+            <div class="space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold text-slate-400">#${i + 1} · ${s.views} visitas</span>
+                ${s.sponsored ? '<span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">PATROCINADO</span>' : ''}
+              </div>
+              <div class="flex items-center gap-3">
+                <img src="${s.logo || BRAND_FALLBACK_SVG}" alt="${s.name}" class="w-12 h-12 rounded-xl object-cover bg-slate-800 shrink-0" />
+                <div>
+                  <h3 class="font-bold text-base leading-tight">${s.name}</h3>
+                  <p class="text-xs text-slate-400">${s.category} · ${s.products.length} ítems</p>
+                </div>
+              </div>
+              ${featured.length ? `<div class="flex gap-2 overflow-x-auto pt-1">${featured.slice(0, 3).map(p => `<span class="text-[11px] px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-sky-300 whitespace-nowrap">★ ${p.name} · Bs ${fmtBs(p.priceUsd)}</span>`).join('')}</div>` : ''}
+            </div>
+            <button onclick="openCatalog('${s.id}')" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold">Ver catálogo</button>
+          </article>
+        `;
+      }).join('') || '<p class="text-sm text-slate-400">Sin comercios en este filtro.</p>';
+    }
+
+    function openCatalog(id) {
+      const store = state.stores.find(s => s.id === id);
+      if (!store) return;
+      store.views += 1;
+      state.currentCatalogId = id;
+      persist();
+      renderStores();
+
+      document.getElementById('modalLogo').src = store.logo || BRAND_FALLBACK_SVG;
+      document.getElementById('modalStoreName').textContent = store.name;
+      document.getElementById('modalStoreMeta').textContent = `${store.category} · ${store.views} visitas`;
+      document.getElementById('modalWhatsapp').href = `https://wa.me/${store.phone}`;
+      document.getElementById('modalMaps').href = store.mapUrl || 'https://maps.google.com';
+
+      document.getElementById('modalProducts').innerHTML = store.products.map(p => `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1.5">
+          ${p.image ? `<img src="${p.image}" alt="${p.name}" class="w-full h-32 object-cover rounded-lg" />` : ''}
+          <div class="flex justify-between gap-2">
+            <strong class="text-sm">${p.featured ? '★ ' : ''}${p.name}</strong>
+            <span class="text-xs font-bold text-amber-400">$${Number(p.priceUsd).toFixed(2)} / Bs ${fmtBs(p.priceUsd)}</span>
+          </div>
+          <p class="text-xs text-slate-300">${p.desc || ''}</p>
+          ${p.extra ? `<p class="text-[11px] text-sky-300 bg-sky-500/10 rounded p-2">Anexo: ${p.extra}</p>` : ''}
+        </div>
+      `).join('') || '<p class="text-sm text-slate-400">Sin productos aún.</p>';
+
+      document.getElementById('catalogModal').classList.remove('hidden');
+    }
+
+    function closeCatalog() { document.getElementById('catalogModal').classList.add('hidden'); }
+
+    function copyPromo() {
+      const s = state.stores.find(x => x.id === state.currentCatalogId);
+      if (!s) return;
+      const lines = s.products.slice(0, 3).map(p => `• ${p.name} ($${p.priceUsd} / Bs ${fmtBs(p.priceUsd)})`).join('\n');
+      navigator.clipboard?.writeText(`${s.name} en ${BRAND_NAME} ("${BRAND_TAGLINE}"):\n${lines}`);
+      showToast('Promoción copiada para WhatsApp.');
+    }
+
+    function toggleJobsSection() {
+      const sec = document.getElementById('jobsSection');
+      sec.classList.toggle('hidden');
+      renderJobsList();
+    }
+
+    function renderJobsList() {
+      const active = state.jobs.filter(j => j.active);
+      document.getElementById('jobsList').innerHTML = active.map(j => `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 flex items-center justify-between gap-3">
+          <div>
+            <p class="font-bold text-sm">${j.role}</p>
+            <p class="text-xs text-slate-400">${j.storeName} · ${j.schedule}${j.salaryUsd ? ` · $${j.salaryUsd} (Bs ${fmtBs(j.salaryUsd)})` : ''}</p>
+          </div>
+          <button onclick="openApplyModal('${j.id}')" class="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 text-xs font-bold">Postularme</button>
+        </div>
+      `).join('') || '<p class="text-sm text-slate-400">No hay vacantes activas.</p>';
+    }
+
+    function openApplyModal(jobId) {
+      const job = state.jobs.find(j => j.id === jobId);
+      if (!job) return;
+      openUiModal(`Postularme: ${job.role}`, `
+        <form class="space-y-3">
+          <input name="name" required placeholder="Tu nombre completo" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <input name="phone" required placeholder="Teléfono / WhatsApp" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <textarea name="exp" rows="2" placeholder="Experiencia breve" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"></textarea>
+          <button class="w-full py-2 rounded-lg bg-sky-400 text-slate-950 font-bold text-sm">Enviar postulación</button>
+        </form>
+      `, (fd) => {
+        state.applications.push({
+          id: 'a_' + Date.now(), jobId, storeId: job.storeId,
+          name: fd.get('name'), phone: fd.get('phone'), exp: fd.get('exp')
+        });
+        persist();
+        closeUiModal();
+        showToast('Postulación enviada.');
+        if (state.activeMerchantId === job.storeId) renderMerchantJobs();
+      });
+    }
+
+    function openRegisterStore() {
+      const opts = state.categories.map(c => `<option value="${c}">${c}</option>`).join('');
+      openUiModal('Registrar comercio', `
+        <form class="space-y-3">
+          <input name="name" required placeholder="Nombre del negocio" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <select name="category" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm">${opts}</select>
+          <input name="phone" placeholder="WhatsApp (ej. 584120000000)" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <input name="pin" required placeholder="PIN de acceso (ej. EMP-555)" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <button class="w-full py-2 rounded-lg bg-amber-400 text-slate-950 font-bold text-sm">Enviar solicitud</button>
+        </form>
+      `, (fd) => {
+        state.stores.push({
+          id: 's_' + Date.now(), name: fd.get('name'), category: fd.get('category'),
+          phone: fd.get('phone') || '584120000000', pin: String(fd.get('pin')).toUpperCase(),
+          mapUrl: 'https://maps.google.com', logo: BRAND_FALLBACK_SVG,
+          sponsored: false, approved: false, views: 0, products: []
+        });
+        persist();
+        closeUiModal();
+        showToast('Solicitud enviada. Pendiente de aprobación.');
+        if (state.isAdmin) renderAdmin();
+      });
+    }
+
+    function openMerchantLogin() {
+      openUiModal('Acceso Mi Tienda', `
+        <form class="space-y-3">
+          <input name="pin" required placeholder="PIN de tu tienda (ej. PAN-101)" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <button class="w-full py-2 rounded-lg bg-sky-600 text-white font-semibold text-sm">Ingresar</button>
+        </form>
+      `, (fd) => {
+        const pin = String(fd.get('pin') || '').trim().toUpperCase();
+        const store = state.stores.find(s => s.pin.toUpperCase() === pin);
+        if (!store) return showToast('PIN incorrecto.');
+        state.activeMerchantId = store.id;
+        persist();
+        closeUiModal();
+        renderMerchant();
+      });
+    }
+
+    function logoutMerchant() {
+      state.activeMerchantId = null;
+      persist();
+      document.getElementById('merchantPanel').classList.add('hidden');
+    }
+
+    function switchMerchantTab(tab) {
+      document.getElementById('merchantProductsTab').classList.toggle('hidden', tab !== 'products');
+      document.getElementById('merchantJobsTab').classList.toggle('hidden', tab !== 'jobs');
+      if (tab === 'jobs') renderMerchantJobs();
+    }
+
+    function renderMerchant() {
+      const s = state.stores.find(x => x.id === state.activeMerchantId);
+      const panel = document.getElementById('merchantPanel');
+      if (!s) return panel.classList.add('hidden');
+      panel.classList.remove('hidden');
+      document.getElementById('merchantTitle').textContent = `${s.name} · ${s.approved ? 'Aprobada' : 'Pendiente'}`;
+      document.getElementById('merchantLogoPreview').src = s.logo || BRAND_FALLBACK_SVG;
+      renderMerchantProducts();
+    }
+
+    function compressImage(file, maxW = 640) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            const scale = Math.min(1, maxW / img.width);
+            const canvas = document.createElement('canvas');
+            canvas.width = img.width * scale;
+            canvas.height = img.height * scale;
+            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/jpeg', 0.72));
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function updateMerchantLogo(e) {
+      const file = e.target.files[0];
+      const s = state.stores.find(x => x.id === state.activeMerchantId);
+      if (!file || !s) return;
+      s.logo = await compressImage(file, 360);
+      persist();
+      renderMerchant();
+      renderStores();
+      showToast('Logo actualizado.');
+    }
+
+    async function saveProduct(e) {
+      e.preventDefault();
+      const s = state.stores.find(x => x.id === state.activeMerchantId);
+      if (!s) return;
+      const id = document.getElementById('prodId').value || ('p_' + Date.now());
+      const file = document.getElementById('prodImgFile').files[0];
+      const url = document.getElementById('prodImgUrl').value.trim();
+      const prev = s.products.find(p => p.id === id);
+      let image = prev?.image || '';
+      if (file) image = await compressImage(file);
+      else if (url) image = url;
+
+      const prod = {
+        id,
+        name: document.getElementById('prodName').value.trim(),
+        priceUsd: parseFloat(document.getElementById('prodPrice').value) || 0,
+        featured: document.getElementById('prodFeatured').checked,
+        image,
+        desc: document.getElementById('prodDesc').value.trim(),
+        extra: document.getElementById('prodExtra').value.trim()
+      };
+      const idx = s.products.findIndex(p => p.id === id);
+      if (idx >= 0) s.products[idx] = prod;
+      else s.products.push(prod);
+      persist();
+      resetProductForm();
+      renderMerchantProducts();
+      renderStores();
+      showToast('Producto guardado.');
+    }
+
+    function editProduct(id) {
+      const s = state.stores.find(x => x.id === state.activeMerchantId);
+      const p = s?.products.find(x => x.id === id);
+      if (!p) return;
+      document.getElementById('prodId').value = p.id;
+      document.getElementById('prodName').value = p.name;
+      document.getElementById('prodPrice').value = p.priceUsd;
+      document.getElementById('prodImgUrl').value = p.image.startsWith('data:') ? '' : p.image;
+      document.getElementById('prodDesc').value = p.desc || '';
+      document.getElementById('prodExtra').value = p.extra || '';
+      document.getElementById('prodFeatured').checked = !!p.featured;
+    }
+
+    function deleteProduct(id) {
+      const s = state.stores.find(x => x.id === state.activeMerchantId);
+      if (!s) return;
+      s.products = s.products.filter(p => p.id !== id);
+      persist();
+      renderMerchantProducts();
+      renderStores();
+      showToast('Producto eliminado.');
+    }
+
+    function resetProductForm() {
+      ['prodId','prodName','prodPrice','prodImgUrl','prodImgFile','prodDesc','prodExtra'].forEach(id => document.getElementById(id).value = '');
+      document.getElementById('prodFeatured').checked = false;
+    }
+
+    function renderMerchantProducts() {
+      const s = state.stores.find(x => x.id === state.activeMerchantId);
+      if (!s) return;
+      document.getElementById('merchantProductsList').innerHTML = s.products.map(p => `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
+          <div class="flex justify-between gap-2"><strong class="text-sm">${p.featured ? '★ ' : ''}${p.name}</strong><span class="text-xs text-amber-400">$${Number(p.priceUsd).toFixed(2)}</span></div>
+          <p class="text-xs text-slate-400">${p.desc || ''}</p>
+          <div class="flex gap-2">
+            <button onclick="editProduct('${p.id}')" class="px-2 py-1 rounded bg-slate-800 text-xs">Editar</button>
+            <button onclick="deleteProduct('${p.id}')" class="px-2 py-1 rounded bg-rose-900/70 text-rose-200 text-xs">Borrar</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function saveJob(e) {
+      e.preventDefault();
+      const s = state.stores.find(x => x.id === state.activeMerchantId);
+      if (!s) return;
+      state.jobs.push({
+        id: 'j_' + Date.now(), storeId: s.id, storeName: s.name,
+        role: document.getElementById('jobRole').value.trim(),
+        schedule: document.getElementById('jobSchedule').value.trim(),
+        salaryUsd: parseFloat(document.getElementById('jobSalary').value) || null,
+        active: true
+      });
+      persist();
+      e.target.reset();
+      renderMerchantJobs();
+      renderJobsList();
+      showToast('Vacante publicada.');
+    }
+
+    function renderMerchantJobs() {
+      const id = state.activeMerchantId;
+      const myJobs = state.jobs.filter(j => j.storeId === id);
+      const myApps = state.applications.filter(a => a.storeId === id);
+      document.getElementById('merchantJobsList').innerHTML = myJobs.map(j => `
+        <div class="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm">
+          <span><strong>${j.role}</strong> · ${j.schedule}</span>
+          <button onclick="deleteJob('${j.id}')" class="px-2 py-1 rounded bg-rose-900/70 text-rose-200 text-xs">Eliminar</button>
+        </div>
+      `).join('') || '<p class="text-xs text-slate-400">Sin vacantes.</p>';
+
+      document.getElementById('merchantAppsList').innerHTML = myApps.map(a => `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs">
+          <strong>${a.name}</strong> · ${a.phone} — ${a.exp || 'Sin detalle'}
+        </div>
+      `).join('') || '<p class="text-xs text-slate-400">Sin postulaciones aún.</p>';
+    }
+
+    function deleteJob(id) {
+      state.jobs = state.jobs.filter(j => j.id !== id);
+      persist();
+      renderMerchantJobs();
+      renderJobsList();
+    }
+
+    function openAdminLogin() {
+      if (state.isAdmin) return renderAdmin();
+      openUiModal('Acceso Administrador', `
+        <form class="space-y-3">
+          <input name="key" type="password" required placeholder="Clave de administrador (ADMIN2026)" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <button class="w-full py-2 rounded-lg bg-amber-400 text-slate-950 font-bold text-sm">Entrar</button>
+        </form>
+      `, (fd) => {
+        if (fd.get('key') !== 'ADMIN2026') return showToast('Clave incorrecta.');
+        state.isAdmin = true;
+        persist();
+        closeUiModal();
+        renderRate();
+        renderAdmin();
+      });
+    }
+
+    function logoutAdmin() {
+      state.isAdmin = false;
+      persist();
+      renderRate();
+      document.getElementById('adminPanel').classList.add('hidden');
+    }
+
+    function addCategory(e) {
+      e.preventDefault();
+      const name = document.getElementById('newCategoryInput').value.trim();
+      if (!name || state.categories.includes(name)) return;
+      state.categories.push(name);
+      persist();
+      e.target.reset();
+      renderCategories();
+      renderAdmin();
+      showToast('Categoría creada.');
+    }
+
+    function removeCategory(name) {
+      state.categories = state.categories.filter(c => c !== name);
+      if (state.selectedCategory === name) state.selectedCategory = 'Todas';
+      persist();
+      renderCategories();
+      renderStores();
+      renderAdmin();
+    }
+
+    function renderAdmin() {
+      document.getElementById('adminPanel').classList.remove('hidden');
+      document.getElementById('adminCategoriesList').innerHTML = state.categories.map(c => `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 text-xs">
+          ${c} <button onclick="removeCategory('${c.replace(/'/g, "\\'")}')" class="text-rose-400 font-bold">✕</button>
+        </span>
+      `).join('');
+
+      document.getElementById('adminStoresList').innerHTML = state.stores.map(s => `
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm">
+          <div><strong>${s.name}</strong> <span class="text-xs text-slate-400">· ${s.category} · PIN: ${s.pin}</span></div>
+          <div class="flex gap-2">
+            <button onclick="toggleStoreField('${s.id}','approved')" class="px-2.5 py-1 rounded bg-sky-400 text-slate-950 text-xs font-bold">${s.approved ? 'Ocultar' : 'Aprobar'}</button>
+            <button onclick="toggleStoreField('${s.id}','sponsored')" class="px-2.5 py-1 rounded bg-amber-400 text-slate-950 text-xs font-bold">${s.sponsored ? 'Quitar promo' : 'Patrocinar'}</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function toggleStoreField(id, field) {
+      const s = state.stores.find(x => x.id === id);
+      if (!s) return;
+      s[field] = !s[field];
+      persist();
+      renderAdmin();
+      renderStores();
+    }
+
+    renderRate();
+    renderCategories();
+    renderStores();
+    syncBcvRate(false);
+    if (state.activeMerchantId) renderMerchant();
+    if (state.isAdmin) renderAdmin();
+  </script>
+</body>
+</html>

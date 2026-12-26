@@ -1,0 +1,25 @@
+{
+  "name": "Promocitiva - Tu presencia importa",
+  "short_name": "Promocitiva",
+  "description": "Directorio de comercios locales, catálogo de productos y bolsa de empleo.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#0ea5e9",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./logo-promocitiva.jpg",
+      "sizes": "192x192",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "./logo-promocitiva.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}
