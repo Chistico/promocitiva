@@ -32,6 +32,7 @@
           <button id="saveRateBtn" onclick="saveRateManual()" class="hidden px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-bold text-xs">OK</button>
         </div>
         <button onclick="syncBcvRate(true)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs">Sync BCV</button>
+        <button onclick="requestAlertPermission(true)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-sky-500/30 text-xs text-sky-300">Alertas</button>
         <button onclick="openMerchantLogin()" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">Mi Tienda</button>
         <button onclick="openAdminLogin()" class="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold">Admin</button>
       </div>
@@ -39,6 +40,21 @@
   </header>
 
   <main class="max-w-6xl mx-auto px-4 py-6 space-y-8">
+    <!-- Centro de novedades / alertas -->
+    <section id="alertsBanner" class="hidden bg-slate-900/90 border border-sky-500/40 rounded-2xl p-4 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 rounded-full bg-sky-400 text-slate-950 text-[11px] font-black">NUEVO</span>
+          <h2 class="text-sm font-bold text-sky-200">Novedades recientes en Promocitiva</h2>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="markAlertsRead()" class="text-xs text-slate-300 hover:text-white underline">Marcar leídas</button>
+          <button onclick="document.getElementById('alertsBanner').classList.add('hidden')" class="text-xs text-slate-400 hover:text-white">✕</button>
+        </div>
+      </div>
+      <div id="alertsFeed" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
+    </section>
+
     <!-- Búsqueda y acciones -->
     <section class="space-y-3">
       <div class="flex flex-col sm:flex-row gap-3">
@@ -56,7 +72,7 @@
     <section>
       <div class="flex items-center justify-between mb-4">
         <h2 class="text-xl font-bold">Ranking de Comercios</h2>
-        <span id="cloudStatus" class="text-xs text-sky-300/80">Modo local (listo para Supabase)</span>
+        <span id="cloudStatus" class="text-xs text-sky-300/80">Conectando a Supabase...</span>
       </div>
       <div id="storesGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
     </section>
@@ -137,7 +153,10 @@
           <span class="text-xs uppercase tracking-wider text-amber-400 font-semibold">Control Global</span>
           <h2 class="text-xl font-bold">Panel de Administrador</h2>
         </div>
-        <button onclick="logoutAdmin()" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-semibold">Cerrar sesión</button>
+        <div class="flex gap-2">
+          <button onclick="openChangeAdminPassword()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-amber-400/40 text-xs font-semibold text-amber-300">Cambiar clave</button>
+          <button onclick="logoutAdmin()" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-semibold">Cerrar sesión</button>
+        </div>
       </div>
 
       <!-- Categorías -->
@@ -200,14 +219,16 @@
     );
 
     const CLOUD_CONFIG = {
-  enabled: true,
-  supabaseUrl: 'https://zyotxtbnjbagnwoypjon.supabase.co',
-  supabaseAnonKey: 'sb_publishable_R3qH8Mew3JK9vr8BspkkvQ_muSKkZqJ',
-  authFunction: 'vitrina-auth'
-};
+      enabled: true,
+      supabaseUrl: 'https://zyotxtbnjbagnwoypjon.supabase.co',
+      supabaseAnonKey: 'sb_publishable_R3qH8Mew3JK9vr8BspkkvQ_muSKkZqJ',
+      authFunction: 'vitrina-auth'
+    };
 
     const STORAGE_KEY = 'promocitiva_demo_v1';
-    const DEFAULT_LOGO = BRAND_LOGO_URL;
+    const ADMIN_PASS_KEY = 'promocitiva_admin_pass_v1';
+    const SEEN_ALERTS_KEY = 'promocitiva_seen_alerts_v1';
+    const DEFAULT_ADMIN_PASS = 'ADMIN2026';
 
     const DEFAULT_STATE = {
       rate: 45.5,
@@ -242,13 +263,14 @@
       jobs: [
         { id: 'j1', storeId: 's1', storeName: 'Panadería La Espiga', role: 'Atención al Cliente', schedule: 'Turno mañana', salaryUsd: 120, active: true }
       ],
-      applications: []
+      applications: [],
+      alerts: []
     };
 
     let state = loadState();
     let modalCallback = null;
+    let cloudOnline = false;
 
-    // Respaldo automático si logo-promocitiva.jpg aún no está en la carpeta
     const brandLogoEl = document.getElementById('brandLogoImg');
     brandLogoEl.addEventListener('error', () => {
       if (brandLogoEl.src !== BRAND_FALLBACK_SVG) brandLogoEl.src = BRAND_FALLBACK_SVG;
@@ -257,14 +279,241 @@
     function loadState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        return raw ? { ...DEFAULT_STATE, ...JSON.parse(raw) } : structuredClone(DEFAULT_STATE);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return {
+          ...structuredClone(DEFAULT_STATE),
+          ...parsed,
+          categories: Array.isArray(parsed.categories) && parsed.categories.length ? parsed.categories : DEFAULT_STATE.categories,
+          stores: Array.isArray(parsed.stores) ? parsed.stores : DEFAULT_STATE.stores,
+          jobs: Array.isArray(parsed.jobs) ? parsed.jobs : DEFAULT_STATE.jobs,
+          applications: Array.isArray(parsed.applications) ? parsed.applications : [],
+          alerts: Array.isArray(parsed.alerts) ? parsed.alerts : []
+        };
       } catch {
         return structuredClone(DEFAULT_STATE);
       }
     }
 
-    function persist() {
+    function persist(pushStoreId = null) {
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+      if (pushStoreId && !['s1', 's2', 's3'].includes(pushStoreId)) {
+        const store = state.stores.find(s => s.id === pushStoreId);
+        if (store) cloudPushStore(store);
+      }
+    }
+
+    function setCloudStatus(text, ok = false) {
+      cloudOnline = ok;
+      const el = document.getElementById('cloudStatus');
+      if (!el) return;
+      el.textContent = text;
+      el.className = ok ? 'text-xs text-emerald-400 font-semibold' : 'text-xs text-amber-300/90';
+    }
+
+    async function sbFetch(path, options = {}) {
+      if (!CLOUD_CONFIG?.enabled || !CLOUD_CONFIG?.supabaseUrl || !CLOUD_CONFIG?.supabaseAnonKey) {
+        throw new Error('CLOUD_CONFIG incompleto');
+      }
+      const base = CLOUD_CONFIG.supabaseUrl.replace(/\/+$/, '');
+      const res = await fetch(`${base}/rest/v1/${path}`, {
+        ...options,
+        headers: {
+          apikey: CLOUD_CONFIG.supabaseAnonKey,
+          Authorization: `Bearer ${CLOUD_CONFIG.supabaseAnonKey}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=representation',
+          ...(options.headers || {})
+        }
+      });
+      if (!res.ok) {
+        const txt = await res.text().catch(() => '');
+        throw new Error(`Supabase ${res.status}: ${txt}`);
+      }
+      return res.status === 204 ? null : res.json();
+    }
+
+    function recordAlert(type, title, detail, uniqueId) {
+      const id = uniqueId || `${type}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      if (state.alerts.some(a => a.id === id)) return null;
+      const item = { id, type, title, detail, ts: Date.now() };
+      state.alerts.unshift(item);
+      state.alerts = state.alerts.slice(0, 25);
+      return item;
+    }
+
+    function getSeenAlertIds() {
+      try { return new Set(JSON.parse(localStorage.getItem(SEEN_ALERTS_KEY) || '[]')); }
+      catch { return new Set(); }
+    }
+
+    function markAlertsRead() {
+      const ids = state.alerts.map(a => a.id);
+      localStorage.setItem(SEEN_ALERTS_KEY, JSON.stringify(ids));
+      document.getElementById('alertsBanner').classList.add('hidden');
+      showToast('Alertas marcadas como leídas.');
+    }
+
+    async function requestAlertPermission(notify = false) {
+      if (!('Notification' in window)) {
+        if (notify) showToast('Tu navegador no soporta notificaciones del sistema.');
+        return;
+      }
+      const perm = await Notification.requestPermission();
+      if (notify) {
+        showToast(perm === 'granted' ? 'Notificaciones activadas en este dispositivo.' : 'Notificaciones bloqueadas; verás el banner interno.');
+      }
+    }
+
+    function triggerDeviceNotification(item) {
+      if (!item) return;
+      if ('Notification' in window && Notification.permission === 'granted') {
+        try {
+          new Notification(`${BRAND_NAME}: ${item.title}`, {
+            body: item.detail,
+            icon: BRAND_LOGO_URL,
+            tag: item.id
+          });
+        } catch {}
+      }
+    }
+
+    function renderAlertsBanner(newItems = []) {
+      const seen = getSeenAlertIds();
+      const unread = state.alerts.filter(a => !seen.has(a.id)).slice(0, 6);
+      const banner = document.getElementById('alertsBanner');
+      const feed = document.getElementById('alertsFeed');
+      if (!unread.length) {
+        banner.classList.add('hidden');
+        return;
+      }
+      banner.classList.remove('hidden');
+      feed.innerHTML = unread.map(a => `
+        <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5 text-xs space-y-0.5">
+          <div class="font-bold text-amber-300">${a.title}</div>
+          <div class="text-slate-300">${a.detail}</div>
+        </div>
+      `).join('');
+      newItems.forEach(triggerDeviceNotification);
+    }
+
+    function detectChangesAndNotify(prevStores, prevJobs, nextStores, nextJobs) {
+      const newlyCreated = [];
+      const prevStoreMap = new Map(prevStores.map(s => [s.id, s]));
+      const prevProdMap = new Map();
+      prevStores.forEach(s => (s.products || []).forEach(p => prevProdMap.set(`${s.id}:${p.id}`, p)));
+      const prevJobIds = new Set(prevJobs.map(j => j.id));
+
+      for (const s of nextStores) {
+        if (!prevStoreMap.has(s.id) && !['s1', 's2', 's3'].includes(s.id)) {
+          const al = recordAlert('store', 'Nueva empresa registrada', `${s.name} (${s.category})`, `store_${s.id}`);
+          if (al) newlyCreated.push(al);
+        }
+        for (const p of (s.products || [])) {
+          const key = `${s.id}:${p.id}`;
+          if (!prevProdMap.has(key) && !['p1', 'p2'].includes(p.id)) {
+            const al = recordAlert('product', 'Nuevo producto en vitrina', `${p.name} en ${s.name} ($${Number(p.priceUsd || 0).toFixed(2)})`, `prod_${key}`);
+            if (al) newlyCreated.push(al);
+          }
+        }
+      }
+
+      for (const j of nextJobs) {
+        if (!prevJobIds.has(j.id) && j.id !== 'j1') {
+          const al = recordAlert('job', 'Nueva vacante de empleo', `${j.role} en ${j.storeName}`, `job_${j.id}`);
+          if (al) newlyCreated.push(al);
+        }
+      }
+
+      if (newlyCreated.length) {
+        persist();
+        renderAlertsBanner(newlyCreated);
+      }
+    }
+
+    async function cloudPullStores() {
+      try {
+        const rows = await sbFetch('stores?select=*');
+        if (!Array.isArray(rows)) return;
+        setCloudStatus('Conectado a Supabase', true);
+        if (!rows.length) return;
+
+        const prevStores = structuredClone(state.stores);
+        const prevJobs = structuredClone(state.jobs);
+
+        const mapped = rows.map(r => ({
+          id: String(r.id),
+          name: r.name || 'Comercio',
+          category: r.category || 'Servicios',
+          pin: r.pin || '',
+          sponsored: Boolean(r.sponsored),
+          approved: r.approved !== undefined ? Boolean(r.approved) : true,
+          views: Number(r.views || 0),
+          phone: r.phone || '584120000000',
+          mapUrl: r.map_url || r.mapUrl || 'https://maps.google.com',
+          logo: r.logo || BRAND_FALLBACK_SVG,
+          products: Array.isArray(r.products) ? r.products : []
+        }));
+
+        const byId = new Map(mapped.map(s => [s.id, s]));
+        for (const localStore of state.stores || []) {
+          if (!byId.has(localStore.id)) byId.set(localStore.id, localStore);
+        }
+        state.stores = Array.from(byId.values());
+
+        // Extrae vacantes guardadas dentro de stores si existen
+        const extractedJobs = [];
+        for (const s of state.stores) {
+          if (Array.isArray(s.jobs)) {
+            s.jobs.forEach(j => extractedJobs.push({ ...j, storeId: s.id, storeName: s.name }));
+          }
+        }
+        if (extractedJobs.length) {
+          const jMap = new Map(state.jobs.map(j => [j.id, j]));
+          extractedJobs.forEach(j => jMap.set(j.id, j));
+          state.jobs = Array.from(jMap.values());
+        }
+
+        persist();
+        renderStores();
+        renderJobsList();
+        if (state.isAdmin) renderAdmin();
+        detectChangesAndNotify(prevStores, prevJobs, state.stores, state.jobs);
+      } catch (err) {
+        console.warn('Supabase pull falló:', err);
+        setCloudStatus('Modo local (revisar RLS/tabla stores)', false);
+      }
+    }
+
+    async function cloudPushStore(store) {
+      if (!store || !CLOUD_CONFIG?.enabled) return;
+      try {
+        const storeJobs = state.jobs.filter(j => j.storeId === store.id);
+        const payload = {
+          id: store.id,
+          name: store.name,
+          category: store.category,
+          pin: store.pin,
+          sponsored: Boolean(store.sponsored),
+          approved: Boolean(store.approved),
+          views: Number(store.views || 0),
+          phone: store.phone || '584120000000',
+          map_url: store.mapUrl || 'https://maps.google.com',
+          logo: store.logo || BRAND_FALLBACK_SVG,
+          products: Array.isArray(store.products) ? store.products : []
+        };
+        await sbFetch('stores?on_conflict=id', {
+          method: 'POST',
+          headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+          body: JSON.stringify(payload)
+        });
+        setCloudStatus('Sincronizado con Supabase', true);
+        if (storeJobs.length) {
+          localStorage.setItem('promocitiva_jobs_backup', JSON.stringify(state.jobs));
+        }
+      } catch (err) {
+        console.warn('Supabase push falló:', err);
+        setCloudStatus('Guardado local (error al subir a Supabase)', false);
+      }
     }
 
     function showToast(msg) {
@@ -272,7 +521,7 @@
       el.textContent = msg;
       el.classList.remove('hidden');
       clearTimeout(window.__toastTimer);
-      window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+      window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
     }
 
     function openUiModal(title, html, onSubmit) {
@@ -355,11 +604,11 @@
       const list = state.stores
         .filter(s => s.approved)
         .filter(s => state.selectedCategory === 'Todas' || s.category === state.selectedCategory)
-        .filter(s => !q || s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q) || s.products.some(p => p.name.toLowerCase().includes(q)))
+        .filter(s => !q || s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q) || (s.products || []).some(p => p.name.toLowerCase().includes(q)))
         .sort((a, b) => (b.sponsored - a.sponsored) || (b.views - a.views));
 
       document.getElementById('storesGrid').innerHTML = list.map((s, i) => {
-        const featured = s.products.filter(p => p.featured);
+        const featured = (s.products || []).filter(p => p.featured);
         return `
           <article class="bg-slate-900 border ${s.sponsored ? 'border-amber-400/70' : 'border-slate-800'} rounded-2xl p-4 flex flex-col justify-between gap-3">
             <div class="space-y-2.5">
@@ -371,7 +620,7 @@
                 <img src="${s.logo || BRAND_FALLBACK_SVG}" alt="${s.name}" class="w-12 h-12 rounded-xl object-cover bg-slate-800 shrink-0" />
                 <div>
                   <h3 class="font-bold text-base leading-tight">${s.name}</h3>
-                  <p class="text-xs text-slate-400">${s.category} · ${s.products.length} ítems</p>
+                  <p class="text-xs text-slate-400">${s.category} · ${(s.products || []).length} ítems</p>
                 </div>
               </div>
               ${featured.length ? `<div class="flex gap-2 overflow-x-auto pt-1">${featured.slice(0, 3).map(p => `<span class="text-[11px] px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-sky-300 whitespace-nowrap">★ ${p.name} · Bs ${fmtBs(p.priceUsd)}</span>`).join('')}</div>` : ''}
@@ -385,9 +634,9 @@
     function openCatalog(id) {
       const store = state.stores.find(s => s.id === id);
       if (!store) return;
-      store.views += 1;
+      store.views = Number(store.views || 0) + 1;
       state.currentCatalogId = id;
-      persist();
+      persist(store.id);
       renderStores();
 
       document.getElementById('modalLogo').src = store.logo || BRAND_FALLBACK_SVG;
@@ -396,7 +645,7 @@
       document.getElementById('modalWhatsapp').href = `https://wa.me/${store.phone}`;
       document.getElementById('modalMaps').href = store.mapUrl || 'https://maps.google.com';
 
-      document.getElementById('modalProducts').innerHTML = store.products.map(p => `
+      document.getElementById('modalProducts').innerHTML = (store.products || []).map(p => `
         <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1.5">
           ${p.image ? `<img src="${p.image}" alt="${p.name}" class="w-full h-32 object-cover rounded-lg" />` : ''}
           <div class="flex justify-between gap-2">
@@ -416,7 +665,7 @@
     function copyPromo() {
       const s = state.stores.find(x => x.id === state.currentCatalogId);
       if (!s) return;
-      const lines = s.products.slice(0, 3).map(p => `• ${p.name} ($${p.priceUsd} / Bs ${fmtBs(p.priceUsd)})`).join('\n');
+      const lines = (s.products || []).slice(0, 3).map(p => `• ${p.name} ($${p.priceUsd} / Bs ${fmtBs(p.priceUsd)})`).join('\n');
       navigator.clipboard?.writeText(`${s.name} en ${BRAND_NAME} ("${BRAND_TAGLINE}"):\n${lines}`);
       showToast('Promoción copiada para WhatsApp.');
     }
@@ -473,15 +722,18 @@
           <button class="w-full py-2 rounded-lg bg-amber-400 text-slate-950 font-bold text-sm">Enviar solicitud</button>
         </form>
       `, (fd) => {
-        state.stores.push({
-          id: 's_' + Date.now(), name: fd.get('name'), category: fd.get('category'),
-          phone: fd.get('phone') || '584120000000', pin: String(fd.get('pin')).toUpperCase(),
+        const store = {
+          id: 's_' + Date.now(), name: fd.get('name').trim(), category: fd.get('category'),
+          phone: fd.get('phone') || '584120000000', pin: String(fd.get('pin')).trim().toUpperCase(),
           mapUrl: 'https://maps.google.com', logo: BRAND_FALLBACK_SVG,
           sponsored: false, approved: false, views: 0, products: []
-        });
-        persist();
+        };
+        state.stores.push(store);
+        const al = recordAlert('store', 'Nueva empresa registrada', `${store.name} (${store.category})`, `store_${store.id}`);
+        persist(store.id);
         closeUiModal();
-        showToast('Solicitud enviada. Pendiente de aprobación.');
+        showToast('Solicitud enviada y sincronizada.');
+        renderAlertsBanner(al ? [al] : []);
         if (state.isAdmin) renderAdmin();
       });
     }
@@ -549,7 +801,7 @@
       const s = state.stores.find(x => x.id === state.activeMerchantId);
       if (!file || !s) return;
       s.logo = await compressImage(file, 360);
-      persist();
+      persist(s.id);
       renderMerchant();
       renderStores();
       showToast('Logo actualizado.');
@@ -560,6 +812,7 @@
       const s = state.stores.find(x => x.id === state.activeMerchantId);
       if (!s) return;
       const id = document.getElementById('prodId').value || ('p_' + Date.now());
+      const isNew = !s.products.some(p => p.id === id);
       const file = document.getElementById('prodImgFile').files[0];
       const url = document.getElementById('prodImgUrl').value.trim();
       const prev = s.products.find(p => p.id === id);
@@ -579,10 +832,13 @@
       const idx = s.products.findIndex(p => p.id === id);
       if (idx >= 0) s.products[idx] = prod;
       else s.products.push(prod);
-      persist();
+
+      const al = isNew ? recordAlert('product', 'Nuevo producto en vitrina', `${prod.name} en ${s.name} ($${prod.priceUsd.toFixed(2)})`, `prod_${s.id}:${prod.id}`) : null;
+      persist(s.id);
       resetProductForm();
       renderMerchantProducts();
       renderStores();
+      renderAlertsBanner(al ? [al] : []);
       showToast('Producto guardado.');
     }
 
@@ -593,7 +849,7 @@
       document.getElementById('prodId').value = p.id;
       document.getElementById('prodName').value = p.name;
       document.getElementById('prodPrice').value = p.priceUsd;
-      document.getElementById('prodImgUrl').value = p.image.startsWith('data:') ? '' : p.image;
+      document.getElementById('prodImgUrl').value = (p.image || '').startsWith('data:') ? '' : (p.image || '');
       document.getElementById('prodDesc').value = p.desc || '';
       document.getElementById('prodExtra').value = p.extra || '';
       document.getElementById('prodFeatured').checked = !!p.featured;
@@ -603,7 +859,7 @@
       const s = state.stores.find(x => x.id === state.activeMerchantId);
       if (!s) return;
       s.products = s.products.filter(p => p.id !== id);
-      persist();
+      persist(s.id);
       renderMerchantProducts();
       renderStores();
       showToast('Producto eliminado.');
@@ -617,75 +873,110 @@
     function renderMerchantProducts() {
       const s = state.stores.find(x => x.id === state.activeMerchantId);
       if (!s) return;
-      document.getElementById('merchantProductsList').innerHTML = s.products.map(p => `
+      document.getElementById('merchantProductsList').innerHTML = (s.products || []).map(p => `
         <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
           <div class="flex justify-between gap-2"><strong class="text-sm">${p.featured ? '★ ' : ''}${p.name}</strong><span class="text-xs text-amber-400">$${Number(p.priceUsd).toFixed(2)}</span></div>
           <p class="text-xs text-slate-400">${p.desc || ''}</p>
           <div class="flex gap-2">
             <button onclick="editProduct('${p.id}')" class="px-2 py-1 rounded bg-slate-800 text-xs">Editar</button>
-            <button onclick="deleteProduct('${p.id}')" class="px-2 py-1 rounded bg-rose-900/70 text-rose-200 text-xs">Borrar</button>
+            <button onclick="deleteProduct('${p.id}')" class="px-2 py-1 rounded bg-rose-900/70 text-xs">Borrar</button>
           </div>
         </div>
-      `).join('');
+      `).join('') || '<p class="text-xs text-slate-400">Sin productos aún.</p>';
     }
 
     function saveJob(e) {
       e.preventDefault();
       const s = state.stores.find(x => x.id === state.activeMerchantId);
       if (!s) return;
-      state.jobs.push({
-        id: 'j_' + Date.now(), storeId: s.id, storeName: s.name,
+      const job = {
+        id: 'j_' + Date.now(),
+        storeId: s.id,
+        storeName: s.name,
         role: document.getElementById('jobRole').value.trim(),
         schedule: document.getElementById('jobSchedule').value.trim(),
-        salaryUsd: parseFloat(document.getElementById('jobSalary').value) || null,
+        salaryUsd: parseFloat(document.getElementById('jobSalary').value) || 0,
         active: true
-      });
-      persist();
+      };
+      state.jobs.push(job);
+      const al = recordAlert('job', 'Nueva vacante de empleo', `${job.role} en ${job.storeName}`, `job_${job.id}`);
+      persist(s.id);
       e.target.reset();
       renderMerchantJobs();
       renderJobsList();
+      renderAlertsBanner(al ? [al] : []);
       showToast('Vacante publicada.');
     }
 
+    function toggleJob(id) {
+      const j = state.jobs.find(x => x.id === id);
+      if (!j) return;
+      j.active = !j.active;
+      persist(j.storeId);
+      renderMerchantJobs();
+      renderJobsList();
+    }
+
     function renderMerchantJobs() {
-      const id = state.activeMerchantId;
-      const myJobs = state.jobs.filter(j => j.storeId === id);
-      const myApps = state.applications.filter(a => a.storeId === id);
-      document.getElementById('merchantJobsList').innerHTML = myJobs.map(j => `
-        <div class="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm">
-          <span><strong>${j.role}</strong> · ${j.schedule}</span>
-          <button onclick="deleteJob('${j.id}')" class="px-2 py-1 rounded bg-rose-900/70 text-rose-200 text-xs">Eliminar</button>
+      const s = state.stores.find(x => x.id === state.activeMerchantId);
+      if (!s) return;
+      const mine = state.jobs.filter(j => j.storeId === s.id);
+      document.getElementById('merchantJobsList').innerHTML = mine.map(j => `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2">
+          <div>
+            <p class="text-sm font-bold">${j.role}</p>
+            <p class="text-xs text-slate-400">${j.schedule} · ${j.active ? 'Activa' : 'Pausada'}</p>
+          </div>
+          <button onclick="toggleJob('${j.id}')" class="px-2.5 py-1 rounded bg-slate-800 text-xs">${j.active ? 'Pausar' : 'Activar'}</button>
         </div>
       `).join('') || '<p class="text-xs text-slate-400">Sin vacantes.</p>';
 
-      document.getElementById('merchantAppsList').innerHTML = myApps.map(a => `
-        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs">
-          <strong>${a.name}</strong> · ${a.phone} — ${a.exp || 'Sin detalle'}
+      const apps = state.applications.filter(a => a.storeId === s.id);
+      document.getElementById('merchantAppsList').innerHTML = apps.map(a => `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs space-y-1">
+          <div class="font-bold text-sky-300">${a.name} · ${a.phone}</div>
+          <div class="text-slate-300">${a.exp || 'Sin experiencia indicada'}</div>
         </div>
       `).join('') || '<p class="text-xs text-slate-400">Sin postulaciones aún.</p>';
     }
 
-    function deleteJob(id) {
-      state.jobs = state.jobs.filter(j => j.id !== id);
-      persist();
-      renderMerchantJobs();
-      renderJobsList();
+    function getAdminPass() {
+      return localStorage.getItem(ADMIN_PASS_KEY) || DEFAULT_ADMIN_PASS;
     }
 
     function openAdminLogin() {
-      if (state.isAdmin) return renderAdmin();
       openUiModal('Acceso Administrador', `
         <form class="space-y-3">
-          <input name="key" type="password" required placeholder="Clave de administrador (ADMIN2026)" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <input name="pass" type="password" required placeholder="Clave de administrador" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
           <button class="w-full py-2 rounded-lg bg-amber-400 text-slate-950 font-bold text-sm">Entrar</button>
         </form>
       `, (fd) => {
-        if (fd.get('key') !== 'ADMIN2026') return showToast('Clave incorrecta.');
+        if (String(fd.get('pass') || '') !== getAdminPass()) return showToast('Clave incorrecta.');
         state.isAdmin = true;
         persist();
         closeUiModal();
         renderRate();
         renderAdmin();
+      });
+    }
+
+    function openChangeAdminPassword() {
+      openUiModal('Cambiar clave de Administrador', `
+        <form class="space-y-3">
+          <input name="currentPass" type="password" required placeholder="Clave actual" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <input name="newPass" type="password" minlength="4" required placeholder="Nueva clave (mín. 4 caracteres)" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <input name="confirmPass" type="password" minlength="4" required placeholder="Repite la nueva clave" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <button class="w-full py-2 rounded-lg bg-amber-400 text-slate-950 font-bold text-sm">Guardar nueva clave</button>
+        </form>
+      `, (fd) => {
+        const cur = String(fd.get('currentPass') || '');
+        const next = String(fd.get('newPass') || '');
+        const conf = String(fd.get('confirmPass') || '');
+        if (cur !== getAdminPass()) return showToast('La clave actual no coincide.');
+        if (next !== conf) return showToast('Las claves nuevas no coinciden.');
+        localStorage.setItem(ADMIN_PASS_KEY, next);
+        closeUiModal();
+        showToast('Clave de administrador actualizada.');
       });
     }
 
@@ -698,59 +989,75 @@
 
     function addCategory(e) {
       e.preventDefault();
-      const name = document.getElementById('newCategoryInput').value.trim();
-      if (!name || state.categories.includes(name)) return;
-      state.categories.push(name);
-      persist();
+      const val = document.getElementById('newCategoryInput').value.trim();
+      if (!val) return;
+      if (!state.categories.includes(val)) state.categories.push(val);
       e.target.reset();
-      renderCategories();
-      renderAdmin();
-      showToast('Categoría creada.');
-    }
-
-    function removeCategory(name) {
-      state.categories = state.categories.filter(c => c !== name);
-      if (state.selectedCategory === name) state.selectedCategory = 'Todas';
       persist();
       renderCategories();
-      renderStores();
       renderAdmin();
     }
 
-    function renderAdmin() {
-      document.getElementById('adminPanel').classList.remove('hidden');
-      document.getElementById('adminCategoriesList').innerHTML = state.categories.map(c => `
-        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 text-xs">
-          ${c} <button onclick="removeCategory('${c.replace(/'/g, "\\'")}')" class="text-rose-400 font-bold">✕</button>
-        </span>
-      `).join('');
-
-      document.getElementById('adminStoresList').innerHTML = state.stores.map(s => `
-        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm">
-          <div><strong>${s.name}</strong> <span class="text-xs text-slate-400">· ${s.category} · PIN: ${s.pin}</span></div>
-          <div class="flex gap-2">
-            <button onclick="toggleStoreField('${s.id}','approved')" class="px-2.5 py-1 rounded bg-sky-400 text-slate-950 text-xs font-bold">${s.approved ? 'Ocultar' : 'Aprobar'}</button>
-            <button onclick="toggleStoreField('${s.id}','sponsored')" class="px-2.5 py-1 rounded bg-amber-400 text-slate-950 text-xs font-bold">${s.sponsored ? 'Quitar promo' : 'Patrocinar'}</button>
-          </div>
-        </div>
-      `).join('');
+    function deleteCategory(cat) {
+      state.categories = state.categories.filter(c => c !== cat);
+      persist();
+      renderCategories();
+      renderAdmin();
     }
 
     function toggleStoreField(id, field) {
       const s = state.stores.find(x => x.id === id);
       if (!s) return;
       s[field] = !s[field];
-      persist();
-      renderAdmin();
+      persist(s.id);
       renderStores();
+      renderAdmin();
     }
 
+    function deleteStore(id) {
+      state.stores = state.stores.filter(x => x.id !== id);
+      persist();
+      renderStores();
+      renderAdmin();
+      showToast('Comercio eliminado.');
+    }
+
+    function renderAdmin() {
+      const panel = document.getElementById('adminPanel');
+      if (!state.isAdmin) return panel.classList.add('hidden');
+      panel.classList.remove('hidden');
+
+      document.getElementById('adminCategoriesList').innerHTML = state.categories.map(c => `
+        <span class="px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-xs flex items-center gap-2">
+          ${c} <button onclick="deleteCategory('${c.replace(/'/g, "\\'")}')" class="text-rose-400">✕</button>
+        </span>
+      `).join('');
+
+      document.getElementById('adminStoresList').innerHTML = state.stores.map(s => `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p class="font-bold text-sm">${s.name} <span class="text-xs text-slate-400">(${s.category} · PIN ${s.pin})</span></p>
+            <p class="text-xs text-slate-400">${s.approved ? 'Aprobada' : 'Pendiente'} · ${s.sponsored ? 'Patrocinada' : 'Estándar'}</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="toggleStoreField('${s.id}','approved')" class="px-2.5 py-1 rounded bg-emerald-700 text-xs">${s.approved ? 'Ocultar' : 'Aprobar'}</button>
+            <button onclick="toggleStoreField('${s.id}','sponsored')" class="px-2.5 py-1 rounded bg-amber-500 text-slate-950 font-bold text-xs">${s.sponsored ? 'Quitar promo' : 'Patrocinar'}</button>
+            <button onclick="deleteStore('${s.id}')" class="px-2.5 py-1 rounded bg-rose-900/70 text-xs">Eliminar</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // Arranque inicial
     renderRate();
     renderCategories();
     renderStores();
-    syncBcvRate(false);
-    if (state.activeMerchantId) renderMerchant();
+    renderAlertsBanner();
     if (state.isAdmin) renderAdmin();
+    if (state.activeMerchantId) renderMerchant();
+    syncBcvRate(false);
+    cloudPullStores();
+    setInterval(cloudPullStores, 30000);
   </script>
 </body>
 </html>
