@@ -236,7 +236,6 @@
     const SEEN_ALERTS_KEY = 'promocitiva_seen_alerts_v1';
     const DEFAULT_ADMIN_PASS = 'ADMIN2026';
 
-    // Estado en memoria: fuente de verdad en Supabase
     const state = {
       rate: 45.5,
       selectedCategory: 'Todas',
@@ -259,7 +258,6 @@
       if (brandLogoEl.src !== BRAND_FALLBACK_SVG) brandLogoEl.src = BRAND_FALLBACK_SVG;
     });
 
-    // No se guarda estado de negocio en localStorage
     function persist() {}
 
     function setCloudStatus(text, ok = false) {
@@ -271,7 +269,7 @@
     }
 
     async function sbFetch(path, options = {}) {
-      if (!CLOUD_CONFIG?.enabled || !CLOUD_CONFIG?.supabaseUrl || !CLOUD_CONFIG?.supabaseAnonKey) {
+      if (!CLOUD_CONFIG || !CLOUD_CONFIG.enabled || !CLOUD_CONFIG.supabaseUrl || !CLOUD_CONFIG.supabaseAnonKey) {
         throw new Error('CLOUD_CONFIG incompleto');
       }
       const base = CLOUD_CONFIG.supabaseUrl.replace(/\/+$/, '');
@@ -279,7 +277,21 @@
         ...options,
         headers: {
           apikey: CLOUD_CONFIG.supabaseAnonKey,
-          Authorization: `Bearer ${CLOUD_CONFIG.supabaseAnonKey}`, 'Content-Type': 'application/json', Prefer: 'return=representation', ...(options.headers \vert{}\vert{} {}) } }); if (!res.ok) { const txt = await res.text().catch(() => ''); throw new Error(`Supabase ${res.status}: ${txt}`); } return res.status === 204 ? null : res.json(); }  function recordAlert(type, title, detail, uniqueId) { const id = uniqueId \vert{}\vert{} `${type}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          Authorization: `Bearer ${CLOUD_CONFIG.supabaseAnonKey}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=representation',
+          ...(options.headers || {})
+        }
+      });
+      if (!res.ok) {
+        const txt = await res.text().catch(() => '');
+        throw new Error(`Supabase ${res.status}: ${txt}`);
+      }
+      return res.status === 204 ? null : res.json();
+    }
+
+    function recordAlert(type, title, detail, uniqueId) {
+      const id = uniqueId || `${type}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       if (state.alerts.some(a => a.id === id)) return null;
       const item = { id, type, title, detail, ts: Date.now() };
       state.alerts.unshift(item);
@@ -314,7 +326,7 @@
       if (!item) return;
       if ('Notification' in window && Notification.permission === 'granted') {
         try {
-          new Notification(`${BRAND_NAME}:${item.title}`, {
+          new Notification(`${BRAND_NAME}: ${item.title}`, {
             body: item.detail,
             icon: BRAND_LOGO_URL,
             tag: item.id
@@ -351,7 +363,21 @@
 
       for (const s of nextStores) {
         if (!prevStoreMap.has(s.id)) {
-          const al = recordAlert('store', 'Nueva empresa registrada', `${s.name} (${s.category})`, `store_${s.id}`); if (al) newlyCreated.push(al); } for (const p of (s.products \vert{}\vert{} [])) { const key = `${s.id}:${p.id}`; if (!prevProdMap.has(key)) { const al = recordAlert('product', 'Nuevo producto en vitrina', `${p.name} en ${s.name} ($${Number(p.priceUsd || 0).toFixed(2)})`, `prod_${key}`); if (al) newlyCreated.push(al); } } }  for (const j of nextJobs) { if (!prevJobIds.has(j.id)) { const al = recordAlert('job', 'Nueva vacante de empleo', `${j.role} en ${j.storeName}`, `job_${j.id}`);
+          const al = recordAlert('store', 'Nueva empresa registrada', `${s.name} (${s.category})`, `store_${s.id}`);
+          if (al) newlyCreated.push(al);
+        }
+        for (const p of (s.products || [])) {
+          const key = `${s.id}:${p.id}`;
+          if (!prevProdMap.has(key)) {
+            const al = recordAlert('product', 'Nuevo producto en vitrina', `${p.name} en ${s.name} ($${Number(p.priceUsd || 0).toFixed(2)})`, `prod_${key}`);
+            if (al) newlyCreated.push(al);
+          }
+        }
+      }
+
+      for (const j of nextJobs) {
+        if (!prevJobIds.has(j.id)) {
+          const al = recordAlert('job', 'Nueva vacante de empleo', `${j.role} en ${j.storeName}`, `job_${j.id}`);
           if (al) newlyCreated.push(al);
         }
       }
@@ -361,7 +387,6 @@
       }
     }
 
-    // Lectura estricta desde Supabase (sin fusión local)
     async function cloudPullStores() {
       try {
         const rows = await sbFetch('stores?select=*');
@@ -405,9 +430,8 @@
       }
     }
 
-    // Escritura directa a Supabase
     async function cloudPushStore(store) {
-      if (!store || !CLOUD_CONFIG?.enabled) return false;
+      if (!store || !CLOUD_CONFIG || !CLOUD_CONFIG.enabled) return false;
       try {
         const payload = {
           id: String(store.id),
@@ -479,7 +503,7 @@
         const res = await fetch('https://ve.dolarapi.com/v1/dolares/oficial');
         if (!res.ok) throw new Error('HTTP');
         const data = await res.json();
-        const promedio = Number(data?.promedio);
+        const promedio = Number(data && data.promedio);
         if (promedio > 0) {
           state.rate = promedio;
           renderRate();
@@ -533,13 +557,14 @@
           <article class="bg-slate-900 border ${s.sponsored ? 'border-amber-400/70' : 'border-slate-800'} rounded-2xl p-4 flex flex-col justify-between gap-3">
             <div class="space-y-2.5">
               <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-bold text-slate-400">#${i + 1} · ${s.views} visitas</span>${s.sponsored ? '<span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">PATROCINADO</span>' : ''}
+                <span class="text-xs font-bold text-slate-400">#${i + 1} · ${s.views} visitas</span>
+                ${s.sponsored ? '<span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">PATROCINADO</span>' : ''}
               </div>
               <div class="flex items-center gap-3">
-                <img src="${s.logo \vert{}\vert{} BRAND_FALLBACK_SVG}" alt="${s.name}" class="w-12 h-12 rounded-xl object-cover bg-slate-800 shrink-0" />
+                <img src="${s.logo || BRAND_FALLBACK_SVG}" alt="${s.name}" class="w-12 h-12 rounded-xl object-cover bg-slate-800 shrink-0" />
                 <div>
                   <h3 class="font-bold text-base leading-tight">${s.name}</h3>
-                  <p class="text-xs text-slate-400">${s.category} ·${(s.products || []).length} ítems</p>
+                  <p class="text-xs text-slate-400">${s.category} · ${(s.products || []).length} ítems</p>
                 </div>
               </div>
               ${featured.length ? `<div class="flex gap-2 overflow-x-auto pt-1">${featured.slice(0, 3).map(p => `<span class="text-[11px] px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-sky-300 whitespace-nowrap">★ ${p.name} · Bs ${fmtBs(p.priceUsd)}</span>`).join('')}</div>` : ''}
@@ -560,5 +585,125 @@
 
       document.getElementById('modalLogo').src = store.logo || BRAND_FALLBACK_SVG;
       document.getElementById('modalStoreName').textContent = store.name;
-      document.getElementById('modalStoreMeta').textContent = `${store.category} ·${store.views} visitas`;
-      document.getElementById('modalWhatsapp').href = `
+      document.getElementById('modalStoreMeta').textContent = `${store.category} · ${store.views} visitas`;
+      document.getElementById('modalWhatsapp').href = `https://wa.me/${store.phone}`;
+      document.getElementById('modalMaps').href = store.mapUrl || 'https://maps.google.com';
+
+      document.getElementById('modalProducts').innerHTML = (store.products || []).map(p => `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1.5">
+          ${p.image ? `<img src="${p.image}" alt="${p.name}" class="w-full h-32 object-cover rounded-lg" />` : ''}
+          <div class="flex justify-between gap-2">
+            <strong class="text-sm">${p.featured ? '★ ' : ''}${p.name}</strong>
+            <span class="text-xs font-bold text-amber-400">$${Number(p.priceUsd || 0).toFixed(2)} / Bs ${fmtBs(p.priceUsd)}</span>
+          </div>
+          <p class="text-xs text-slate-300">${p.desc || ''}</p>
+          ${p.extra ? `<p class="text-[11px] text-sky-300 bg-sky-500/10 rounded p-2">Anexo: ${p.extra}</p>` : ''}
+        </div>
+      `).join('') || '<p class="text-sm text-slate-400">Sin productos aún.</p>';
+
+      document.getElementById('catalogModal').classList.remove('hidden');
+    }
+
+    function closeCatalog() { document.getElementById('catalogModal').classList.add('hidden'); }
+
+    function copyPromo() {
+      const s = state.stores.find(x => String(x.id) === String(state.currentCatalogId));
+      if (!s) return;
+      const lines = (s.products || []).slice(0, 3).map(p => `• ${p.name} ($${p.priceUsd} / Bs ${fmtBs(p.priceUsd)})`).join('\n');
+      navigator.clipboard && navigator.clipboard.writeText(`${s.name} en ${BRAND_NAME} ("${BRAND_TAGLINE}"):\n${lines}`);
+      showToast('Promoción copiada para WhatsApp.');
+    }
+
+    function toggleJobsSection() {
+      const sec = document.getElementById('jobsSection');
+      sec.classList.toggle('hidden');
+      renderJobsList();
+    }
+
+    function renderJobsList() {
+      const active = state.jobs.filter(j => j.active);
+      document.getElementById('jobsList').innerHTML = active.map(j => `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 flex items-center justify-between gap-3">
+          <div>
+            <p class="font-bold text-sm">${j.role}</p>
+            <p class="text-xs text-slate-400">${j.storeName} · ${j.schedule}${j.salaryUsd ? ` · $${j.salaryUsd} (Bs ${fmtBs(j.salaryUsd)})` : ''}</p>
+          </div>
+          <button onclick="openApplyModal('${j.id}')" class="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 text-xs font-bold">Postularme</button>
+        </div>
+      `).join('') || '<p class="text-sm text-slate-400">No hay vacantes activas.</p>';
+    }
+
+    function openApplyModal(jobId) {
+      const job = state.jobs.find(j => j.id === jobId);
+      if (!job) return;
+      openUiModal(`Postularme: ${job.role}`, `
+        <form class="space-y-3">
+          <input name="name" required placeholder="Tu nombre completo" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <input name="phone" required placeholder="Teléfono / WhatsApp" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <textarea name="exp" rows="2" placeholder="Experiencia breve" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"></textarea>
+          <button class="w-full py-2 rounded-lg bg-sky-400 text-slate-950 font-bold text-sm">Enviar postulación</button>
+        </form>
+      `, (fd) => {
+        state.applications.push({
+          id: 'a_' + Date.now(), jobId, storeId: job.storeId,
+          name: fd.get('name'), phone: fd.get('phone'), exp: fd.get('exp')
+        });
+        closeUiModal();
+        showToast('Postulación enviada en sesión.');
+        if (state.activeMerchantId === job.storeId) renderMerchantJobs();
+      });
+    }
+
+    function openRegisterStore() {
+      const opts = state.categories.map(c => `<option value="${c}">${c}</option>`).join('');
+      openUiModal('Registrar comercio', `
+        <form class="space-y-3">
+          <input name="name" required placeholder="Nombre del negocio" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <select name="category" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm">${opts}</select>
+          <input name="phone" placeholder="WhatsApp (ej. 584120000000)" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <input name="pin" required placeholder="PIN de acceso (ej. EMP-555)" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <button class="w-full py-2 rounded-lg bg-amber-400 text-slate-950 font-bold text-sm">Enviar solicitud</button>
+        </form>
+      `, async (fd) => {
+        const store = {
+          id: 's_' + Date.now(), name: fd.get('name').trim(), category: fd.get('category'),
+          phone: fd.get('phone') || '584120000000', pin: String(fd.get('pin')).trim().toUpperCase(),
+          pin_hash: '',
+          mapUrl: 'https://maps.google.com', logo: BRAND_FALLBACK_SVG,
+          sponsored: false, approved: false, views: 0, products: []
+        };
+        const ok = await cloudPushStore(store);
+        if (!ok) return;
+        state.stores.push(store);
+        const al = recordAlert('store', 'Nueva empresa registrada', `${store.name} (${store.category})`, `store_${store.id}`);
+        closeUiModal();
+        showToast('Solicitud enviada al servidor.');
+        renderAlertsBanner(al ? [al] : []);
+        if (state.isAdmin) renderAdmin();
+      });
+    }
+
+    function openMerchantLogin() {
+      openUiModal('Acceso Mi Tienda', `
+        <form class="space-y-3">
+          <input name="pin" required placeholder="PIN de tu tienda (ej. PAN-101)" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <button class="w-full py-2 rounded-lg bg-sky-600 text-white font-semibold text-sm">Ingresar</button>
+        </form>
+      `, (fd) => {
+        const pin = String(fd.get('pin') || '').trim().toUpperCase();
+        const store = state.stores.find(s => String(s.pin || '').toUpperCase() === pin);
+        if (!store) return showToast('PIN incorrecto.');
+        state.activeMerchantId = store.id;
+        closeUiModal();
+        renderMerchant();
+      });
+    }
+
+    function logoutMerchant() {
+      state.activeMerchantId = null;
+      document.getElementById('merchantPanel').classList.add('hidden');
+    }
+
+    function switchMerchantTab(tab) {
+      document.getElementById('merchantProductsTab').classList.toggle('hidden', tab !== 'products');
+      document.getElementById('merchantJobsTab').classList.toggle('hidden', tab !== '
