@@ -225,49 +225,32 @@
       authFunction: 'vitrina-auth'
     };
 
-    const STORAGE_KEY = 'promocitiva_demo_v1';
-    const ADMIN_PASS_KEY = 'promocitiva_admin_pass_v1';
+    // Limpia cualquier caché local previo para evitar comercios fantasma
+    try {
+      localStorage.removeItem('promocitiva_demo_v1');
+      localStorage.removeItem('promocitiva_jobs_backup');
+      localStorage.removeItem('promocitiva_admin_pass_v1');
+      localStorage.removeItem('promocitiva_seen_alerts_v1');
+    } catch (_) {}
+
     const SEEN_ALERTS_KEY = 'promocitiva_seen_alerts_v1';
     const DEFAULT_ADMIN_PASS = 'ADMIN2026';
 
-    const DEFAULT_STATE = {
+    // Estado en memoria: fuente de verdad en Supabase
+    const state = {
       rate: 45.5,
       selectedCategory: 'Todas',
       isAdmin: false,
+      adminPass: DEFAULT_ADMIN_PASS,
       activeMerchantId: null,
       currentCatalogId: null,
       categories: ['Panadería', 'Tecnología', 'Cafetería', 'Servicios'],
-      stores: [
-        {
-          id: 's1', name: 'Panadería La Espiga', category: 'Panadería', pin: 'PAN-101',
-          sponsored: true, approved: true, views: 190, phone: '584120000000',
-          mapUrl: 'https://maps.google.com', logo: BRAND_FALLBACK_SVG,
-          products: [
-            { id: 'p1', name: 'Cachitos de Jamón', priceUsd: 2.0, featured: true, image: '', desc: 'Horneados en la mañana.', extra: 'Combo de 3 por $5.' }
-          ]
-        },
-        {
-          id: 's2', name: 'TecnoCenter', category: 'Tecnología', pin: 'TEC-202',
-          sponsored: false, approved: true, views: 245, phone: '584140000000',
-          mapUrl: 'https://maps.google.com', logo: BRAND_FALLBACK_SVG,
-          products: [
-            { id: 'p2', name: 'Cable USB-C 65W', priceUsd: 6.0, featured: true, image: '', desc: 'Carga rápida.', extra: 'Garantía de 30 días.' }
-          ]
-        },
-        {
-          id: 's3', name: 'Café Colonial El Llano', category: 'Cafetería', pin: 'CAF-303',
-          sponsored: false, approved: false, views: 14, phone: '584160000000',
-          mapUrl: 'https://maps.google.com', logo: BRAND_FALLBACK_SVG, products: []
-        }
-      ],
-      jobs: [
-        { id: 'j1', storeId: 's1', storeName: 'Panadería La Espiga', role: 'Atención al Cliente', schedule: 'Turno mañana', salaryUsd: 120, active: true }
-      ],
+      stores: [],
+      jobs: [],
       applications: [],
       alerts: []
     };
 
-    let state = loadState();
     let modalCallback = null;
     let cloudOnline = false;
 
@@ -276,31 +259,8 @@
       if (brandLogoEl.src !== BRAND_FALLBACK_SVG) brandLogoEl.src = BRAND_FALLBACK_SVG;
     });
 
-    function loadState() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        const parsed = raw ? JSON.parse(raw) : {};
-        return {
-          ...structuredClone(DEFAULT_STATE),
-          ...parsed,
-          categories: Array.isArray(parsed.categories) && parsed.categories.length ? parsed.categories : DEFAULT_STATE.categories,
-          stores: Array.isArray(parsed.stores) ? parsed.stores : DEFAULT_STATE.stores,
-          jobs: Array.isArray(parsed.jobs) ? parsed.jobs : DEFAULT_STATE.jobs,
-          applications: Array.isArray(parsed.applications) ? parsed.applications : [],
-          alerts: Array.isArray(parsed.alerts) ? parsed.alerts : []
-        };
-      } catch {
-        return structuredClone(DEFAULT_STATE);
-      }
-    }
-
-    function persist(pushStoreId = null) {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
-      if (pushStoreId && !['s1', 's2', 's3'].includes(pushStoreId)) {
-        const store = state.stores.find(s => s.id === pushStoreId);
-        if (store) cloudPushStore(store);
-      }
-    }
+    // No se guarda estado de negocio en localStorage
+    function persist() {}
 
     function setCloudStatus(text, ok = false) {
       cloudOnline = ok;
@@ -319,21 +279,7 @@
         ...options,
         headers: {
           apikey: CLOUD_CONFIG.supabaseAnonKey,
-          Authorization: `Bearer ${CLOUD_CONFIG.supabaseAnonKey}`,
-          'Content-Type': 'application/json',
-          Prefer: 'return=representation',
-          ...(options.headers || {})
-        }
-      });
-      if (!res.ok) {
-        const txt = await res.text().catch(() => '');
-        throw new Error(`Supabase ${res.status}: ${txt}`);
-      }
-      return res.status === 204 ? null : res.json();
-    }
-
-    function recordAlert(type, title, detail, uniqueId) {
-      const id = uniqueId || `${type}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          Authorization: `Bearer ${CLOUD_CONFIG.supabaseAnonKey}`, 'Content-Type': 'application/json', Prefer: 'return=representation', ...(options.headers \vert{}\vert{} {}) } }); if (!res.ok) { const txt = await res.text().catch(() => ''); throw new Error(`Supabase ${res.status}: ${txt}`); } return res.status === 204 ? null : res.json(); }  function recordAlert(type, title, detail, uniqueId) { const id = uniqueId \vert{}\vert{} `${type}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       if (state.alerts.some(a => a.id === id)) return null;
       const item = { id, type, title, detail, ts: Date.now() };
       state.alerts.unshift(item);
@@ -342,13 +288,13 @@
     }
 
     function getSeenAlertIds() {
-      try { return new Set(JSON.parse(localStorage.getItem(SEEN_ALERTS_KEY) || '[]')); }
+      try { return new Set(JSON.parse(sessionStorage.getItem(SEEN_ALERTS_KEY) || '[]')); }
       catch { return new Set(); }
     }
 
     function markAlertsRead() {
       const ids = state.alerts.map(a => a.id);
-      localStorage.setItem(SEEN_ALERTS_KEY, JSON.stringify(ids));
+      try { sessionStorage.setItem(SEEN_ALERTS_KEY, JSON.stringify(ids)); } catch {}
       document.getElementById('alertsBanner').classList.add('hidden');
       showToast('Alertas marcadas como leídas.');
     }
@@ -368,7 +314,7 @@
       if (!item) return;
       if ('Notification' in window && Notification.permission === 'granted') {
         try {
-          new Notification(`${BRAND_NAME}: ${item.title}`, {
+          new Notification(`${BRAND_NAME}:${item.title}`, {
             body: item.detail,
             icon: BRAND_LOGO_URL,
             tag: item.id
@@ -404,47 +350,33 @@
       const prevJobIds = new Set(prevJobs.map(j => j.id));
 
       for (const s of nextStores) {
-        if (!prevStoreMap.has(s.id) && !['s1', 's2', 's3'].includes(s.id)) {
-          const al = recordAlert('store', 'Nueva empresa registrada', `${s.name} (${s.category})`, `store_${s.id}`);
-          if (al) newlyCreated.push(al);
-        }
-        for (const p of (s.products || [])) {
-          const key = `${s.id}:${p.id}`;
-          if (!prevProdMap.has(key) && !['p1', 'p2'].includes(p.id)) {
-            const al = recordAlert('product', 'Nuevo producto en vitrina', `${p.name} en ${s.name} ($${Number(p.priceUsd || 0).toFixed(2)})`, `prod_${key}`);
-            if (al) newlyCreated.push(al);
-          }
-        }
-      }
-
-      for (const j of nextJobs) {
-        if (!prevJobIds.has(j.id) && j.id !== 'j1') {
-          const al = recordAlert('job', 'Nueva vacante de empleo', `${j.role} en ${j.storeName}`, `job_${j.id}`);
+        if (!prevStoreMap.has(s.id)) {
+          const al = recordAlert('store', 'Nueva empresa registrada', `${s.name} (${s.category})`, `store_${s.id}`); if (al) newlyCreated.push(al); } for (const p of (s.products \vert{}\vert{} [])) { const key = `${s.id}:${p.id}`; if (!prevProdMap.has(key)) { const al = recordAlert('product', 'Nuevo producto en vitrina', `${p.name} en ${s.name} ($${Number(p.priceUsd || 0).toFixed(2)})`, `prod_${key}`); if (al) newlyCreated.push(al); } } }  for (const j of nextJobs) { if (!prevJobIds.has(j.id)) { const al = recordAlert('job', 'Nueva vacante de empleo', `${j.role} en ${j.storeName}`, `job_${j.id}`);
           if (al) newlyCreated.push(al);
         }
       }
 
       if (newlyCreated.length) {
-        persist();
         renderAlertsBanner(newlyCreated);
       }
     }
 
+    // Lectura estricta desde Supabase (sin fusión local)
     async function cloudPullStores() {
       try {
         const rows = await sbFetch('stores?select=*');
         if (!Array.isArray(rows)) return;
         setCloudStatus('Conectado a Supabase', true);
-        if (!rows.length) return;
 
         const prevStores = structuredClone(state.stores);
         const prevJobs = structuredClone(state.jobs);
 
-        const mapped = rows.map(r => ({
+        state.stores = rows.map(r => ({
           id: String(r.id),
           name: r.name || 'Comercio',
           category: r.category || 'Servicios',
           pin: r.pin || '',
+          pin_hash: r.pin_hash || '',
           sponsored: Boolean(r.sponsored),
           approved: r.approved !== undefined ? Boolean(r.approved) : true,
           views: Number(r.views || 0),
@@ -454,45 +386,35 @@
           products: Array.isArray(r.products) ? r.products : []
         }));
 
-        const byId = new Map(mapped.map(s => [s.id, s]));
-        for (const localStore of state.stores || []) {
-          if (!byId.has(localStore.id)) byId.set(localStore.id, localStore);
-        }
-        state.stores = Array.from(byId.values());
-
-        // Extrae vacantes guardadas dentro de stores si existen
         const extractedJobs = [];
         for (const s of state.stores) {
           if (Array.isArray(s.jobs)) {
             s.jobs.forEach(j => extractedJobs.push({ ...j, storeId: s.id, storeName: s.name }));
           }
         }
-        if (extractedJobs.length) {
-          const jMap = new Map(state.jobs.map(j => [j.id, j]));
-          extractedJobs.forEach(j => jMap.set(j.id, j));
-          state.jobs = Array.from(jMap.values());
-        }
+        state.jobs = extractedJobs;
 
-        persist();
         renderStores();
         renderJobsList();
         if (state.isAdmin) renderAdmin();
+        if (state.activeMerchantId) renderMerchant();
         detectChangesAndNotify(prevStores, prevJobs, state.stores, state.jobs);
       } catch (err) {
         console.warn('Supabase pull falló:', err);
-        setCloudStatus('Modo local (revisar RLS/tabla stores)', false);
+        setCloudStatus('Sin conexión con Supabase', false);
       }
     }
 
+    // Escritura directa a Supabase
     async function cloudPushStore(store) {
-      if (!store || !CLOUD_CONFIG?.enabled) return;
+      if (!store || !CLOUD_CONFIG?.enabled) return false;
       try {
-        const storeJobs = state.jobs.filter(j => j.storeId === store.id);
         const payload = {
-          id: store.id,
+          id: String(store.id),
           name: store.name,
-          category: store.category,
-          pin: store.pin,
+          category: store.category || 'Servicios',
+          pin: store.pin || '',
+          pin_hash: store.pin_hash || '',
           sponsored: Boolean(store.sponsored),
           approved: Boolean(store.approved),
           views: Number(store.views || 0),
@@ -507,12 +429,12 @@
           body: JSON.stringify(payload)
         });
         setCloudStatus('Sincronizado con Supabase', true);
-        if (storeJobs.length) {
-          localStorage.setItem('promocitiva_jobs_backup', JSON.stringify(state.jobs));
-        }
+        return true;
       } catch (err) {
         console.warn('Supabase push falló:', err);
-        setCloudStatus('Guardado local (error al subir a Supabase)', false);
+        setCloudStatus('Error al subir a Supabase', false);
+        showToast('Error al guardar en el servidor.');
+        return false;
       }
     }
 
@@ -560,7 +482,6 @@
         const promedio = Number(data?.promedio);
         if (promedio > 0) {
           state.rate = promedio;
-          persist();
           renderRate();
           renderStores();
           document.getElementById('rateBadge').textContent = 'BCV Auto';
@@ -568,8 +489,8 @@
           return;
         }
       } catch {
-        document.getElementById('rateBadge').textContent = 'Cache';
-        if (notify) showToast('Sin conexión BCV; se mantiene la última tasa.');
+        document.getElementById('rateBadge').textContent = 'Sin red';
+        if (notify) showToast('Sin conexión BCV.');
       }
     }
 
@@ -578,10 +499,9 @@
       const val = parseFloat(document.getElementById('rateInput').value);
       if (val > 0) {
         state.rate = val;
-        persist();
         renderRate();
         renderStores();
-        showToast('Tasa manual guardada.');
+        showToast('Tasa actualizada en sesión.');
       }
     }
 
@@ -613,14 +533,13 @@
           <article class="bg-slate-900 border ${s.sponsored ? 'border-amber-400/70' : 'border-slate-800'} rounded-2xl p-4 flex flex-col justify-between gap-3">
             <div class="space-y-2.5">
               <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-bold text-slate-400">#${i + 1} · ${s.views} visitas</span>
-                ${s.sponsored ? '<span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">PATROCINADO</span>' : ''}
+                <span class="text-xs font-bold text-slate-400">#${i + 1} · ${s.views} visitas</span>${s.sponsored ? '<span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">PATROCINADO</span>' : ''}
               </div>
               <div class="flex items-center gap-3">
-                <img src="${s.logo || BRAND_FALLBACK_SVG}" alt="${s.name}" class="w-12 h-12 rounded-xl object-cover bg-slate-800 shrink-0" />
+                <img src="${s.logo \vert{}\vert{} BRAND_FALLBACK_SVG}" alt="${s.name}" class="w-12 h-12 rounded-xl object-cover bg-slate-800 shrink-0" />
                 <div>
                   <h3 class="font-bold text-base leading-tight">${s.name}</h3>
-                  <p class="text-xs text-slate-400">${s.category} · ${(s.products || []).length} ítems</p>
+                  <p class="text-xs text-slate-400">${s.category} ·${(s.products || []).length} ítems</p>
                 </div>
               </div>
               ${featured.length ? `<div class="flex gap-2 overflow-x-auto pt-1">${featured.slice(0, 3).map(p => `<span class="text-[11px] px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-sky-300 whitespace-nowrap">★ ${p.name} · Bs ${fmtBs(p.priceUsd)}</span>`).join('')}</div>` : ''}
@@ -631,433 +550,15 @@
       }).join('') || '<p class="text-sm text-slate-400">Sin comercios en este filtro.</p>';
     }
 
-    function openCatalog(id) {
-      const store = state.stores.find(s => s.id === id);
+    async function openCatalog(id) {
+      const store = state.stores.find(s => String(s.id) === String(id));
       if (!store) return;
       store.views = Number(store.views || 0) + 1;
-      state.currentCatalogId = id;
-      persist(store.id);
+      state.currentCatalogId = store.id;
       renderStores();
+      await cloudPushStore(store);
 
       document.getElementById('modalLogo').src = store.logo || BRAND_FALLBACK_SVG;
       document.getElementById('modalStoreName').textContent = store.name;
-      document.getElementById('modalStoreMeta').textContent = `${store.category} · ${store.views} visitas`;
-      document.getElementById('modalWhatsapp').href = `https://wa.me/${store.phone}`;
-      document.getElementById('modalMaps').href = store.mapUrl || 'https://maps.google.com';
-
-      document.getElementById('modalProducts').innerHTML = (store.products || []).map(p => `
-        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1.5">
-          ${p.image ? `<img src="${p.image}" alt="${p.name}" class="w-full h-32 object-cover rounded-lg" />` : ''}
-          <div class="flex justify-between gap-2">
-            <strong class="text-sm">${p.featured ? '★ ' : ''}${p.name}</strong>
-            <span class="text-xs font-bold text-amber-400">$${Number(p.priceUsd).toFixed(2)} / Bs ${fmtBs(p.priceUsd)}</span>
-          </div>
-          <p class="text-xs text-slate-300">${p.desc || ''}</p>
-          ${p.extra ? `<p class="text-[11px] text-sky-300 bg-sky-500/10 rounded p-2">Anexo: ${p.extra}</p>` : ''}
-        </div>
-      `).join('') || '<p class="text-sm text-slate-400">Sin productos aún.</p>';
-
-      document.getElementById('catalogModal').classList.remove('hidden');
-    }
-
-    function closeCatalog() { document.getElementById('catalogModal').classList.add('hidden'); }
-
-    function copyPromo() {
-      const s = state.stores.find(x => x.id === state.currentCatalogId);
-      if (!s) return;
-      const lines = (s.products || []).slice(0, 3).map(p => `• ${p.name} ($${p.priceUsd} / Bs ${fmtBs(p.priceUsd)})`).join('\n');
-      navigator.clipboard?.writeText(`${s.name} en ${BRAND_NAME} ("${BRAND_TAGLINE}"):\n${lines}`);
-      showToast('Promoción copiada para WhatsApp.');
-    }
-
-    function toggleJobsSection() {
-      const sec = document.getElementById('jobsSection');
-      sec.classList.toggle('hidden');
-      renderJobsList();
-    }
-
-    function renderJobsList() {
-      const active = state.jobs.filter(j => j.active);
-      document.getElementById('jobsList').innerHTML = active.map(j => `
-        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 flex items-center justify-between gap-3">
-          <div>
-            <p class="font-bold text-sm">${j.role}</p>
-            <p class="text-xs text-slate-400">${j.storeName} · ${j.schedule}${j.salaryUsd ? ` · $${j.salaryUsd} (Bs ${fmtBs(j.salaryUsd)})` : ''}</p>
-          </div>
-          <button onclick="openApplyModal('${j.id}')" class="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 text-xs font-bold">Postularme</button>
-        </div>
-      `).join('') || '<p class="text-sm text-slate-400">No hay vacantes activas.</p>';
-    }
-
-    function openApplyModal(jobId) {
-      const job = state.jobs.find(j => j.id === jobId);
-      if (!job) return;
-      openUiModal(`Postularme: ${job.role}`, `
-        <form class="space-y-3">
-          <input name="name" required placeholder="Tu nombre completo" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-          <input name="phone" required placeholder="Teléfono / WhatsApp" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-          <textarea name="exp" rows="2" placeholder="Experiencia breve" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"></textarea>
-          <button class="w-full py-2 rounded-lg bg-sky-400 text-slate-950 font-bold text-sm">Enviar postulación</button>
-        </form>
-      `, (fd) => {
-        state.applications.push({
-          id: 'a_' + Date.now(), jobId, storeId: job.storeId,
-          name: fd.get('name'), phone: fd.get('phone'), exp: fd.get('exp')
-        });
-        persist();
-        closeUiModal();
-        showToast('Postulación enviada.');
-        if (state.activeMerchantId === job.storeId) renderMerchantJobs();
-      });
-    }
-
-    function openRegisterStore() {
-      const opts = state.categories.map(c => `<option value="${c}">${c}</option>`).join('');
-      openUiModal('Registrar comercio', `
-        <form class="space-y-3">
-          <input name="name" required placeholder="Nombre del negocio" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-          <select name="category" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm">${opts}</select>
-          <input name="phone" placeholder="WhatsApp (ej. 584120000000)" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-          <input name="pin" required placeholder="PIN de acceso (ej. EMP-555)" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-          <button class="w-full py-2 rounded-lg bg-amber-400 text-slate-950 font-bold text-sm">Enviar solicitud</button>
-        </form>
-      `, (fd) => {
-        const store = {
-          id: 's_' + Date.now(), name: fd.get('name').trim(), category: fd.get('category'),
-          phone: fd.get('phone') || '584120000000', pin: String(fd.get('pin')).trim().toUpperCase(),
-          mapUrl: 'https://maps.google.com', logo: BRAND_FALLBACK_SVG,
-          sponsored: false, approved: false, views: 0, products: []
-        };
-        state.stores.push(store);
-        const al = recordAlert('store', 'Nueva empresa registrada', `${store.name} (${store.category})`, `store_${store.id}`);
-        persist(store.id);
-        closeUiModal();
-        showToast('Solicitud enviada y sincronizada.');
-        renderAlertsBanner(al ? [al] : []);
-        if (state.isAdmin) renderAdmin();
-      });
-    }
-
-    function openMerchantLogin() {
-      openUiModal('Acceso Mi Tienda', `
-        <form class="space-y-3">
-          <input name="pin" required placeholder="PIN de tu tienda (ej. PAN-101)" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-          <button class="w-full py-2 rounded-lg bg-sky-600 text-white font-semibold text-sm">Ingresar</button>
-        </form>
-      `, (fd) => {
-        const pin = String(fd.get('pin') || '').trim().toUpperCase();
-        const store = state.stores.find(s => s.pin.toUpperCase() === pin);
-        if (!store) return showToast('PIN incorrecto.');
-        state.activeMerchantId = store.id;
-        persist();
-        closeUiModal();
-        renderMerchant();
-      });
-    }
-
-    function logoutMerchant() {
-      state.activeMerchantId = null;
-      persist();
-      document.getElementById('merchantPanel').classList.add('hidden');
-    }
-
-    function switchMerchantTab(tab) {
-      document.getElementById('merchantProductsTab').classList.toggle('hidden', tab !== 'products');
-      document.getElementById('merchantJobsTab').classList.toggle('hidden', tab !== 'jobs');
-      if (tab === 'jobs') renderMerchantJobs();
-    }
-
-    function renderMerchant() {
-      const s = state.stores.find(x => x.id === state.activeMerchantId);
-      const panel = document.getElementById('merchantPanel');
-      if (!s) return panel.classList.add('hidden');
-      panel.classList.remove('hidden');
-      document.getElementById('merchantTitle').textContent = `${s.name} · ${s.approved ? 'Aprobada' : 'Pendiente'}`;
-      document.getElementById('merchantLogoPreview').src = s.logo || BRAND_FALLBACK_SVG;
-      renderMerchantProducts();
-    }
-
-    function compressImage(file, maxW = 640) {
-      return new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onload = (e) => {
-          const img = new Image();
-          img.onload = () => {
-            const scale = Math.min(1, maxW / img.width);
-            const canvas = document.createElement('canvas');
-            canvas.width = img.width * scale;
-            canvas.height = img.height * scale;
-            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-            resolve(canvas.toDataURL('image/jpeg', 0.72));
-          };
-          img.src = e.target.result;
-        };
-        reader.readAsDataURL(file);
-      });
-    }
-
-    async function updateMerchantLogo(e) {
-      const file = e.target.files[0];
-      const s = state.stores.find(x => x.id === state.activeMerchantId);
-      if (!file || !s) return;
-      s.logo = await compressImage(file, 360);
-      persist(s.id);
-      renderMerchant();
-      renderStores();
-      showToast('Logo actualizado.');
-    }
-
-    async function saveProduct(e) {
-      e.preventDefault();
-      const s = state.stores.find(x => x.id === state.activeMerchantId);
-      if (!s) return;
-      const id = document.getElementById('prodId').value || ('p_' + Date.now());
-      const isNew = !s.products.some(p => p.id === id);
-      const file = document.getElementById('prodImgFile').files[0];
-      const url = document.getElementById('prodImgUrl').value.trim();
-      const prev = s.products.find(p => p.id === id);
-      let image = prev?.image || '';
-      if (file) image = await compressImage(file);
-      else if (url) image = url;
-
-      const prod = {
-        id,
-        name: document.getElementById('prodName').value.trim(),
-        priceUsd: parseFloat(document.getElementById('prodPrice').value) || 0,
-        featured: document.getElementById('prodFeatured').checked,
-        image,
-        desc: document.getElementById('prodDesc').value.trim(),
-        extra: document.getElementById('prodExtra').value.trim()
-      };
-      const idx = s.products.findIndex(p => p.id === id);
-      if (idx >= 0) s.products[idx] = prod;
-      else s.products.push(prod);
-
-      const al = isNew ? recordAlert('product', 'Nuevo producto en vitrina', `${prod.name} en ${s.name} ($${prod.priceUsd.toFixed(2)})`, `prod_${s.id}:${prod.id}`) : null;
-      persist(s.id);
-      resetProductForm();
-      renderMerchantProducts();
-      renderStores();
-      renderAlertsBanner(al ? [al] : []);
-      showToast('Producto guardado.');
-    }
-
-    function editProduct(id) {
-      const s = state.stores.find(x => x.id === state.activeMerchantId);
-      const p = s?.products.find(x => x.id === id);
-      if (!p) return;
-      document.getElementById('prodId').value = p.id;
-      document.getElementById('prodName').value = p.name;
-      document.getElementById('prodPrice').value = p.priceUsd;
-      document.getElementById('prodImgUrl').value = (p.image || '').startsWith('data:') ? '' : (p.image || '');
-      document.getElementById('prodDesc').value = p.desc || '';
-      document.getElementById('prodExtra').value = p.extra || '';
-      document.getElementById('prodFeatured').checked = !!p.featured;
-    }
-
-    function deleteProduct(id) {
-      const s = state.stores.find(x => x.id === state.activeMerchantId);
-      if (!s) return;
-      s.products = s.products.filter(p => p.id !== id);
-      persist(s.id);
-      renderMerchantProducts();
-      renderStores();
-      showToast('Producto eliminado.');
-    }
-
-    function resetProductForm() {
-      ['prodId','prodName','prodPrice','prodImgUrl','prodImgFile','prodDesc','prodExtra'].forEach(id => document.getElementById(id).value = '');
-      document.getElementById('prodFeatured').checked = false;
-    }
-
-    function renderMerchantProducts() {
-      const s = state.stores.find(x => x.id === state.activeMerchantId);
-      if (!s) return;
-      document.getElementById('merchantProductsList').innerHTML = (s.products || []).map(p => `
-        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
-          <div class="flex justify-between gap-2"><strong class="text-sm">${p.featured ? '★ ' : ''}${p.name}</strong><span class="text-xs text-amber-400">$${Number(p.priceUsd).toFixed(2)}</span></div>
-          <p class="text-xs text-slate-400">${p.desc || ''}</p>
-          <div class="flex gap-2">
-            <button onclick="editProduct('${p.id}')" class="px-2 py-1 rounded bg-slate-800 text-xs">Editar</button>
-            <button onclick="deleteProduct('${p.id}')" class="px-2 py-1 rounded bg-rose-900/70 text-xs">Borrar</button>
-          </div>
-        </div>
-      `).join('') || '<p class="text-xs text-slate-400">Sin productos aún.</p>';
-    }
-
-    function saveJob(e) {
-      e.preventDefault();
-      const s = state.stores.find(x => x.id === state.activeMerchantId);
-      if (!s) return;
-      const job = {
-        id: 'j_' + Date.now(),
-        storeId: s.id,
-        storeName: s.name,
-        role: document.getElementById('jobRole').value.trim(),
-        schedule: document.getElementById('jobSchedule').value.trim(),
-        salaryUsd: parseFloat(document.getElementById('jobSalary').value) || 0,
-        active: true
-      };
-      state.jobs.push(job);
-      const al = recordAlert('job', 'Nueva vacante de empleo', `${job.role} en ${job.storeName}`, `job_${job.id}`);
-      persist(s.id);
-      e.target.reset();
-      renderMerchantJobs();
-      renderJobsList();
-      renderAlertsBanner(al ? [al] : []);
-      showToast('Vacante publicada.');
-    }
-
-    function toggleJob(id) {
-      const j = state.jobs.find(x => x.id === id);
-      if (!j) return;
-      j.active = !j.active;
-      persist(j.storeId);
-      renderMerchantJobs();
-      renderJobsList();
-    }
-
-    function renderMerchantJobs() {
-      const s = state.stores.find(x => x.id === state.activeMerchantId);
-      if (!s) return;
-      const mine = state.jobs.filter(j => j.storeId === s.id);
-      document.getElementById('merchantJobsList').innerHTML = mine.map(j => `
-        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2">
-          <div>
-            <p class="text-sm font-bold">${j.role}</p>
-            <p class="text-xs text-slate-400">${j.schedule} · ${j.active ? 'Activa' : 'Pausada'}</p>
-          </div>
-          <button onclick="toggleJob('${j.id}')" class="px-2.5 py-1 rounded bg-slate-800 text-xs">${j.active ? 'Pausar' : 'Activar'}</button>
-        </div>
-      `).join('') || '<p class="text-xs text-slate-400">Sin vacantes.</p>';
-
-      const apps = state.applications.filter(a => a.storeId === s.id);
-      document.getElementById('merchantAppsList').innerHTML = apps.map(a => `
-        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs space-y-1">
-          <div class="font-bold text-sky-300">${a.name} · ${a.phone}</div>
-          <div class="text-slate-300">${a.exp || 'Sin experiencia indicada'}</div>
-        </div>
-      `).join('') || '<p class="text-xs text-slate-400">Sin postulaciones aún.</p>';
-    }
-
-    function getAdminPass() {
-      return localStorage.getItem(ADMIN_PASS_KEY) || DEFAULT_ADMIN_PASS;
-    }
-
-    function openAdminLogin() {
-      openUiModal('Acceso Administrador', `
-        <form class="space-y-3">
-          <input name="pass" type="password" required placeholder="Clave de administrador" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-          <button class="w-full py-2 rounded-lg bg-amber-400 text-slate-950 font-bold text-sm">Entrar</button>
-        </form>
-      `, (fd) => {
-        if (String(fd.get('pass') || '') !== getAdminPass()) return showToast('Clave incorrecta.');
-        state.isAdmin = true;
-        persist();
-        closeUiModal();
-        renderRate();
-        renderAdmin();
-      });
-    }
-
-    function openChangeAdminPassword() {
-      openUiModal('Cambiar clave de Administrador', `
-        <form class="space-y-3">
-          <input name="currentPass" type="password" required placeholder="Clave actual" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-          <input name="newPass" type="password" minlength="4" required placeholder="Nueva clave (mín. 4 caracteres)" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-          <input name="confirmPass" type="password" minlength="4" required placeholder="Repite la nueva clave" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-          <button class="w-full py-2 rounded-lg bg-amber-400 text-slate-950 font-bold text-sm">Guardar nueva clave</button>
-        </form>
-      `, (fd) => {
-        const cur = String(fd.get('currentPass') || '');
-        const next = String(fd.get('newPass') || '');
-        const conf = String(fd.get('confirmPass') || '');
-        if (cur !== getAdminPass()) return showToast('La clave actual no coincide.');
-        if (next !== conf) return showToast('Las claves nuevas no coinciden.');
-        localStorage.setItem(ADMIN_PASS_KEY, next);
-        closeUiModal();
-        showToast('Clave de administrador actualizada.');
-      });
-    }
-
-    function logoutAdmin() {
-      state.isAdmin = false;
-      persist();
-      renderRate();
-      document.getElementById('adminPanel').classList.add('hidden');
-    }
-
-    function addCategory(e) {
-      e.preventDefault();
-      const val = document.getElementById('newCategoryInput').value.trim();
-      if (!val) return;
-      if (!state.categories.includes(val)) state.categories.push(val);
-      e.target.reset();
-      persist();
-      renderCategories();
-      renderAdmin();
-    }
-
-    function deleteCategory(cat) {
-      state.categories = state.categories.filter(c => c !== cat);
-      persist();
-      renderCategories();
-      renderAdmin();
-    }
-
-    function toggleStoreField(id, field) {
-      const s = state.stores.find(x => x.id === id);
-      if (!s) return;
-      s[field] = !s[field];
-      persist(s.id);
-      renderStores();
-      renderAdmin();
-    }
-
-    function deleteStore(id) {
-      state.stores = state.stores.filter(x => x.id !== id);
-      persist();
-      renderStores();
-      renderAdmin();
-      showToast('Comercio eliminado.');
-    }
-
-    function renderAdmin() {
-      const panel = document.getElementById('adminPanel');
-      if (!state.isAdmin) return panel.classList.add('hidden');
-      panel.classList.remove('hidden');
-
-      document.getElementById('adminCategoriesList').innerHTML = state.categories.map(c => `
-        <span class="px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-xs flex items-center gap-2">
-          ${c} <button onclick="deleteCategory('${c.replace(/'/g, "\\'")}')" class="text-rose-400">✕</button>
-        </span>
-      `).join('');
-
-      document.getElementById('adminStoresList').innerHTML = state.stores.map(s => `
-        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p class="font-bold text-sm">${s.name} <span class="text-xs text-slate-400">(${s.category} · PIN ${s.pin})</span></p>
-            <p class="text-xs text-slate-400">${s.approved ? 'Aprobada' : 'Pendiente'} · ${s.sponsored ? 'Patrocinada' : 'Estándar'}</p>
-          </div>
-          <div class="flex flex-wrap gap-1.5">
-            <button onclick="toggleStoreField('${s.id}','approved')" class="px-2.5 py-1 rounded bg-emerald-700 text-xs">${s.approved ? 'Ocultar' : 'Aprobar'}</button>
-            <button onclick="toggleStoreField('${s.id}','sponsored')" class="px-2.5 py-1 rounded bg-amber-500 text-slate-950 font-bold text-xs">${s.sponsored ? 'Quitar promo' : 'Patrocinar'}</button>
-            <button onclick="deleteStore('${s.id}')" class="px-2.5 py-1 rounded bg-rose-900/70 text-xs">Eliminar</button>
-          </div>
-        </div>
-      `).join('');
-    }
-
-    // Arranque inicial
-    renderRate();
-    renderCategories();
-    renderStores();
-    renderAlertsBanner();
-    if (state.isAdmin) renderAdmin();
-    if (state.activeMerchantId) renderMerchant();
-    syncBcvRate(false);
-    cloudPullStores();
-    setInterval(cloudPullStores, 30000);
-  </script>
-</body>
-</html>
+      document.getElementById('modalStoreMeta').textContent = `${store.category} ·${store.views} visitas`;
+      document.getElementById('modalWhatsapp').href = `
