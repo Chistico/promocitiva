@@ -410,7 +410,8 @@
           phone: r.phone || '584120000000',
           mapUrl: r.map_url || r.mapUrl || 'https://maps.google.com',
           logo: r.logo || BRAND_FALLBACK_SVG,
-          products: Array.isArray(r.products) ? r.products : []
+          products: Array.isArray(r.products) ? r.products : [],
+          jobs: Array.isArray(r.jobs) ? r.jobs : []
         }));
 
         const extractedJobs = [];
@@ -439,6 +440,10 @@
     async function cloudPushStore(store) {
       if (!store || !CLOUD_CONFIG?.enabled) return false;
       try {
+        const storeJobs = state.jobs
+          .filter(j => String(j.storeId) === String(store.id))
+          .map(({ storeId, storeName, ...rest }) => rest);
+
         const payload = {
           id: String(store.id),
           name: store.name,
@@ -451,7 +456,8 @@
           phone: store.phone || '584120000000',
           map_url: store.mapUrl || 'https://maps.google.com',
           logo: store.logo || BRAND_FALLBACK_SVG,
-          products: Array.isArray(store.products) ? store.products : []
+          products: Array.isArray(store.products) ? store.products : [],
+          jobs: storeJobs
         };
         await sbFetch('stores?on_conflict=id', {
           method: 'POST',
@@ -671,12 +677,17 @@
           <button class="w-full py-2 rounded-lg bg-amber-400 text-slate-950 font-bold text-sm">Enviar solicitud</button>
         </form>
       `, async (fd) => {
+        let pin = String(fd.get('pin') || '').trim().toUpperCase();
+        if (state.stores.some(s => String(s.pin || '').toUpperCase() === pin)) {
+          pin = `${pin}-${Math.random().toString(36).slice(2, 4).toUpperCase()}`;
+          showToast(`Ese PIN ya existía; se asignó ${pin}.`);
+        }
         const store = {
           id: 's_' + Date.now(), name: fd.get('name').trim(), category: fd.get('category'),
-          phone: fd.get('phone') || '584120000000', pin: String(fd.get('pin')).trim().toUpperCase(),
+          phone: fd.get('phone') || '584120000000', pin,
           pin_hash: '',
           mapUrl: 'https://maps.google.com', logo: BRAND_FALLBACK_SVG,
-          sponsored: false, approved: false, views: 0, products: []
+          sponsored: false, approved: false, views: 0, products: [], jobs: []
         };
         const ok = await cloudPushStore(store);
         if (!ok) return;
@@ -697,11 +708,28 @@
         </form>
       `, (fd) => {
         const pin = String(fd.get('pin') || '').trim().toUpperCase();
-        const store = state.stores.find(s => String(s.pin || '').toUpperCase() === pin);
-        if (!store) return showToast('PIN incorrecto.');
-        state.activeMerchantId = store.id;
-        closeUiModal();
-        renderMerchant();
+        const matches = state.stores.filter(s => String(s.pin || '').toUpperCase() === pin);
+        if (!matches.length) return showToast('PIN incorrecto.');
+
+        if (matches.length === 1) {
+          state.activeMerchantId = matches[0].id;
+          closeUiModal();
+          renderMerchant();
+          return;
+        }
+
+        const opts = matches.map(s => `<option value="${s.id}">${s.name} (${s.category})</option>`).join('');
+        openUiModal('Selecciona tu comercio', `
+          <form class="space-y-3">
+            <p class="text-xs text-amber-300">Hay ${matches.length} comercios con ese PIN. Elige cuál gestionar:</p>
+            <select name="storeId" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm">${opts}</select>
+            <button class="w-full py-2 rounded-lg bg-sky-600 text-white font-semibold text-sm">Continuar</button>
+          </form>
+        `, (fd2) => {
+          state.activeMerchantId = String(fd2.get('storeId'));
+          closeUiModal();
+          renderMerchant();
+        });
       });
     }
 
@@ -852,7 +880,7 @@
       `).join('') || '<p class="text-xs text-slate-400">Sin productos aún.</p>';
     }
 
-    function saveJob(e) {
+    async function saveJob(e) {
       e.preventDefault();
       const s = state.stores.find(x => String(x.id) === String(state.activeMerchantId));
       if (!s) return;
@@ -866,18 +894,29 @@
         active: true
       };
       state.jobs.push(job);
+      const ok = await cloudPushStore(s);
+      if (!ok) {
+        state.jobs = state.jobs.filter(j => j.id !== job.id);
+        return;
+      }
       const al = recordAlert('job', 'Nueva vacante de empleo', `${job.role} en ${job.storeName}`, `job_${job.id}`);
       e.target.reset();
       renderMerchantJobs();
       renderJobsList();
       renderAlertsBanner(al ? [al] : []);
-      showToast('Vacante publicada en sesión.');
+      showToast('Vacante publicada y guardada en Supabase.');
     }
 
-    function toggleJob(id) {
+    async function toggleJob(id) {
       const j = state.jobs.find(x => x.id === id);
       if (!j) return;
-      j.active = !j.active;
+      const prev = j.active;
+      j.active = !prev;
+      const s = state.stores.find(x => String(x.id) === String(j.storeId));
+      if (s && !(await cloudPushStore(s))) {
+        j.active = prev;
+        return;
+      }
       renderMerchantJobs();
       renderJobsList();
     }
