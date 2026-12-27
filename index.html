@@ -911,4 +911,188 @@
         id: 'j_' + Date.now(),
         storeId: s.id,
         storeName: s.name,
-        role: document.getElement
+        role: document.getElementById('jobRole').value.trim(),
+        schedule: document.getElementById('jobSchedule').value.trim(),
+        salaryUsd: parseFloat(document.getElementById('jobSalary').value) || 0,
+        active: true
+      };
+      state.jobs.push(job);
+      const ok = await cloudPushStore(s);
+      if (!ok) {
+        state.jobs = state.jobs.filter(j => j.id !== job.id);
+        return;
+      }
+      const al = recordAlert('job', 'Nueva vacante de empleo', `${job.role} en ${job.storeName}`, `job_${job.id}`);
+      e.target.reset();
+      renderMerchantJobs();
+      renderJobsList();
+      renderAlertsBanner(al ? [al] : []);
+      showToast('Vacante publicada y guardada en Supabase.');
+    }
+
+    async function toggleJob(id) {
+      const j = state.jobs.find(x => x.id === id);
+      if (!j) return;
+      const prev = j.active;
+      j.active = !prev;
+      const s = state.stores.find(x => String(x.id) === String(j.storeId));
+      if (s && !(await cloudPushStore(s))) {
+        j.active = prev;
+        return;
+      }
+      renderMerchantJobs();
+      renderJobsList();
+    }
+
+    function renderMerchantJobs() {
+      const s = state.stores.find(x => String(x.id) === String(state.activeMerchantId));
+      if (!s) return;
+      const mine = state.jobs.filter(j => j.storeId === s.id);
+      document.getElementById('merchantJobsList').innerHTML = mine.map(j => `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2">
+          <div>
+            <p class="text-sm font-bold">${j.role}</p>
+            <p class="text-xs text-slate-400">${j.schedule} · ${j.active !== false ? 'Activa' : 'Pausada'}</p>
+          </div>
+          <button onclick="toggleJob('${j.id}')" class="px-2.5 py-1 rounded bg-slate-800 text-xs">${j.active !== false ? 'Pausar' : 'Activar'}</button>
+        </div>
+      `).join('') || '<p class="text-xs text-slate-400">Sin vacantes.</p>';
+
+      const apps = state.applications.filter(a => a.storeId === s.id);
+      document.getElementById('merchantAppsList').innerHTML = apps.map(a => `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs space-y-1">
+          <div class="font-bold text-sky-300">${a.name} · ${a.phone}</div>
+          <div class="text-slate-300">${a.exp || 'Sin experiencia indicada'}</div>
+        </div>
+      `).join('') || '<p class="text-xs text-slate-400">Sin postulaciones aún.</p>';
+    }
+
+    function getAdminPass() {
+      return state.adminPass || DEFAULT_ADMIN_PASS;
+    }
+
+    function openAdminLogin() {
+      openUiModal('Acceso Administrador', `
+        <form class="space-y-3">
+          <input name="pass" type="password" required placeholder="Clave de administrador" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <button class="w-full py-2 rounded-lg bg-amber-400 text-slate-950 font-bold text-sm">Entrar</button>
+        </form>
+      `, (fd) => {
+        if (String(fd.get('pass') || '') !== getAdminPass()) return showToast('Clave incorrecta.');
+        state.isAdmin = true;
+        closeUiModal();
+        renderRate();
+        renderAdmin();
+      });
+    }
+
+    function openChangeAdminPassword() {
+      openUiModal('Cambiar clave de Administrador', `
+        <form class="space-y-3">
+          <input name="currentPass" type="password" required placeholder="Clave actual" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <input name="newPass" type="password" minlength="4" required placeholder="Nueva clave (mín. 4 caracteres)" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <input name="confirmPass" type="password" minlength="4" required placeholder="Repite la nueva clave" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <button class="w-full py-2 rounded-lg bg-amber-400 text-slate-950 font-bold text-sm">Guardar nueva clave</button>
+        </form>
+      `, (fd) => {
+        const cur = String(fd.get('currentPass') || '');
+        const next = String(fd.get('newPass') || '');
+        const conf = String(fd.get('confirmPass') || '');
+        if (cur !== getAdminPass()) return showToast('La clave actual no coincide.');
+        if (next !== conf) return showToast('Las claves nuevas no coinciden.');
+        state.adminPass = next;
+        closeUiModal();
+        showToast('Clave de administrador actualizada en sesión.');
+      });
+    }
+
+    function logoutAdmin() {
+      state.isAdmin = false;
+      renderRate();
+      document.getElementById('adminPanel').classList.add('hidden');
+    }
+
+    function addCategory(e) {
+      e.preventDefault();
+      const val = document.getElementById('newCategoryInput').value.trim();
+      if (!val) return;
+      if (!state.categories.includes(val)) state.categories.push(val);
+      e.target.reset();
+      renderCategories();
+      renderAdmin();
+    }
+
+    function deleteCategory(cat) {
+      state.categories = state.categories.filter(c => c !== cat);
+      renderCategories();
+      renderAdmin();
+    }
+
+    async function toggleStoreField(id, field) {
+      const s = state.stores.find(x => String(x.id) === String(id));
+      if (!s) return;
+      const prevVal = s[field];
+      s[field] = !prevVal;
+      const ok = await cloudPushStore(s);
+      if (!ok) {
+        s[field] = prevVal;
+        return;
+      }
+      renderStores();
+      renderAdmin();
+      showToast('Cambio sincronizado con Supabase.');
+    }
+
+    async function deleteStore(id) {
+      try {
+        await sbFetch(`stores?id=eq.${encodeURIComponent(String(id))}`, { method: 'DELETE' });
+        state.stores = state.stores.filter(x => String(x.id) !== String(id));
+        if (String(state.activeMerchantId) === String(id)) logoutMerchant();
+        setCloudStatus('Sincronizado con Supabase', true);
+        renderStores();
+        renderAdmin();
+        showToast('Comercio eliminado del servidor.');
+      } catch (err) {
+        console.warn('Supabase delete falló:', err);
+        setCloudStatus('Error al eliminar en Supabase', false);
+        showToast('Error al borrar en el servidor.');
+      }
+    }
+
+    function renderAdmin() {
+      const panel = document.getElementById('adminPanel');
+      if (!state.isAdmin) return panel.classList.add('hidden');
+      panel.classList.remove('hidden');
+
+      document.getElementById('adminCategoriesList').innerHTML = state.categories.map(c => `
+        <span class="px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-xs flex items-center gap-2">
+          ${c} <button onclick="deleteCategory('${c.replace(/'/g, "\\'")}')" class="text-rose-400">✕</button>
+        </span>
+      `).join('');
+
+      document.getElementById('adminStoresList').innerHTML = state.stores.map(s => `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p class="font-bold text-sm">${s.name} <span class="text-xs text-slate-400">(${s.category} · PIN ${s.pin})</span></p>
+            <p class="text-xs text-slate-400">${s.approved ? 'Aprobada' : 'Pendiente'} · ${s.sponsored ? 'Patrocinada' : 'Estándar'}</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="toggleStoreField('${s.id}','approved')" class="px-2.5 py-1 rounded bg-emerald-700 text-xs">${s.approved ? 'Ocultar' : 'Aprobar'}</button>
+            <button onclick="toggleStoreField('${s.id}','sponsored')" class="px-2.5 py-1 rounded bg-amber-500 text-slate-950 font-bold text-xs">${s.sponsored ? 'Quitar promo' : 'Patrocinar'}</button>
+            <button onclick="deleteStore('${s.id}')" class="px-2.5 py-1 rounded bg-rose-900/70 text-xs">Eliminar</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // Arranque inicial 100% desde servidor
+    renderRate();
+    renderCategories();
+    renderStores();
+    renderAlertsBanner();
+    syncBcvRate(false);
+    cloudPullStores();
+    setInterval(cloudPullStores, 30000);
+  </script>
+</body>
+</html>
