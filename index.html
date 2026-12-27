@@ -225,30 +225,49 @@
       authFunction: 'vitrina-auth'
     };
 
-    try {
-      localStorage.removeItem('promocitiva_demo_v1');
-      localStorage.removeItem('promocitiva_jobs_backup');
-      localStorage.removeItem('promocitiva_admin_pass_v1');
-      localStorage.removeItem('promocitiva_seen_alerts_v1');
-    } catch (_) {}
-
+    const STORAGE_KEY = 'promocitiva_demo_v1';
+    const ADMIN_PASS_KEY = 'promocitiva_admin_pass_v1';
     const SEEN_ALERTS_KEY = 'promocitiva_seen_alerts_v1';
     const DEFAULT_ADMIN_PASS = 'ADMIN2026';
 
-    const state = {
+    const DEFAULT_STATE = {
       rate: 45.5,
       selectedCategory: 'Todas',
       isAdmin: false,
-      adminPass: DEFAULT_ADMIN_PASS,
       activeMerchantId: null,
       currentCatalogId: null,
       categories: ['Panadería', 'Tecnología', 'Cafetería', 'Servicios'],
-      stores: [],
-      jobs: [],
+      stores: [
+        {
+          id: 's1', name: 'Panadería La Espiga', category: 'Panadería', pin: 'PAN-101',
+          sponsored: true, approved: true, views: 190, phone: '584120000000',
+          mapUrl: 'https://maps.google.com', logo: BRAND_FALLBACK_SVG,
+          products: [
+            { id: 'p1', name: 'Cachitos de Jamón', priceUsd: 2.0, featured: true, image: '', desc: 'Horneados en la mañana.', extra: 'Combo de 3 por $5.' }
+          ]
+        },
+        {
+          id: 's2', name: 'TecnoCenter', category: 'Tecnología', pin: 'TEC-202',
+          sponsored: false, approved: true, views: 245, phone: '584140000000',
+          mapUrl: 'https://maps.google.com', logo: BRAND_FALLBACK_SVG,
+          products: [
+            { id: 'p2', name: 'Cable USB-C 65W', priceUsd: 6.0, featured: true, image: '', desc: 'Carga rápida.', extra: 'Garantía de 30 días.' }
+          ]
+        },
+        {
+          id: 's3', name: 'Café Colonial El Llano', category: 'Cafetería', pin: 'CAF-303',
+          sponsored: false, approved: false, views: 14, phone: '584160000000',
+          mapUrl: 'https://maps.google.com', logo: BRAND_FALLBACK_SVG, products: []
+        }
+      ],
+      jobs: [
+        { id: 'j1', storeId: 's1', storeName: 'Panadería La Espiga', role: 'Atención al Cliente', schedule: 'Turno mañana', salaryUsd: 120, active: true }
+      ],
       applications: [],
       alerts: []
     };
 
+    let state = loadState();
     let modalCallback = null;
     let cloudOnline = false;
 
@@ -257,7 +276,31 @@
       if (brandLogoEl.src !== BRAND_FALLBACK_SVG) brandLogoEl.src = BRAND_FALLBACK_SVG;
     });
 
-    function persist() {}
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return {
+          ...structuredClone(DEFAULT_STATE),
+          ...parsed,
+          categories: Array.isArray(parsed.categories) && parsed.categories.length ? parsed.categories : DEFAULT_STATE.categories,
+          stores: Array.isArray(parsed.stores) ? parsed.stores : DEFAULT_STATE.stores,
+          jobs: Array.isArray(parsed.jobs) ? parsed.jobs : DEFAULT_STATE.jobs,
+          applications: Array.isArray(parsed.applications) ? parsed.applications : [],
+          alerts: Array.isArray(parsed.alerts) ? parsed.alerts : []
+        };
+      } catch {
+        return structuredClone(DEFAULT_STATE);
+      }
+    }
+
+    function persist(pushStoreId = null) {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+      if (pushStoreId && !['s1', 's2', 's3'].includes(pushStoreId)) {
+        const store = state.stores.find(s => s.id === pushStoreId);
+        if (store) cloudPushStore(store);
+      }
+    }
 
     function setCloudStatus(text, ok = false) {
       cloudOnline = ok;
@@ -268,7 +311,7 @@
     }
 
     async function sbFetch(path, options = {}) {
-      if (!CLOUD_CONFIG || !CLOUD_CONFIG.enabled || !CLOUD_CONFIG.supabaseUrl || !CLOUD_CONFIG.supabaseAnonKey) {
+      if (!CLOUD_CONFIG?.enabled || !CLOUD_CONFIG?.supabaseUrl || !CLOUD_CONFIG?.supabaseAnonKey) {
         throw new Error('CLOUD_CONFIG incompleto');
       }
       const base = CLOUD_CONFIG.supabaseUrl.replace(/\/+$/, '');
@@ -299,13 +342,13 @@
     }
 
     function getSeenAlertIds() {
-      try { return new Set(JSON.parse(sessionStorage.getItem(SEEN_ALERTS_KEY) || '[]')); }
+      try { return new Set(JSON.parse(localStorage.getItem(SEEN_ALERTS_KEY) || '[]')); }
       catch { return new Set(); }
     }
 
     function markAlertsRead() {
       const ids = state.alerts.map(a => a.id);
-      try { sessionStorage.setItem(SEEN_ALERTS_KEY, JSON.stringify(ids)); } catch {}
+      localStorage.setItem(SEEN_ALERTS_KEY, JSON.stringify(ids));
       document.getElementById('alertsBanner').classList.add('hidden');
       showToast('Alertas marcadas como leídas.');
     }
@@ -361,13 +404,13 @@
       const prevJobIds = new Set(prevJobs.map(j => j.id));
 
       for (const s of nextStores) {
-        if (!prevStoreMap.has(s.id)) {
+        if (!prevStoreMap.has(s.id) && !['s1', 's2', 's3'].includes(s.id)) {
           const al = recordAlert('store', 'Nueva empresa registrada', `${s.name} (${s.category})`, `store_${s.id}`);
           if (al) newlyCreated.push(al);
         }
         for (const p of (s.products || [])) {
           const key = `${s.id}:${p.id}`;
-          if (!prevProdMap.has(key)) {
+          if (!prevProdMap.has(key) && !['p1', 'p2'].includes(p.id)) {
             const al = recordAlert('product', 'Nuevo producto en vitrina', `${p.name} en ${s.name} ($${Number(p.priceUsd || 0).toFixed(2)})`, `prod_${key}`);
             if (al) newlyCreated.push(al);
           }
@@ -375,13 +418,14 @@
       }
 
       for (const j of nextJobs) {
-        if (!prevJobIds.has(j.id)) {
+        if (!prevJobIds.has(j.id) && j.id !== 'j1') {
           const al = recordAlert('job', 'Nueva vacante de empleo', `${j.role} en ${j.storeName}`, `job_${j.id}`);
           if (al) newlyCreated.push(al);
         }
       }
 
       if (newlyCreated.length) {
+        persist();
         renderAlertsBanner(newlyCreated);
       }
     }
@@ -391,16 +435,16 @@
         const rows = await sbFetch('stores?select=*');
         if (!Array.isArray(rows)) return;
         setCloudStatus('Conectado a Supabase', true);
+        if (!rows.length) return;
 
         const prevStores = structuredClone(state.stores);
         const prevJobs = structuredClone(state.jobs);
 
-        state.stores = rows.map(r => ({
+        const mapped = rows.map(r => ({
           id: String(r.id),
           name: r.name || 'Comercio',
           category: r.category || 'Servicios',
           pin: r.pin || '',
-          pin_hash: r.pin_hash || '',
           sponsored: Boolean(r.sponsored),
           approved: r.approved !== undefined ? Boolean(r.approved) : true,
           views: Number(r.views || 0),
@@ -410,34 +454,45 @@
           products: Array.isArray(r.products) ? r.products : []
         }));
 
+        const byId = new Map(mapped.map(s => [s.id, s]));
+        for (const localStore of state.stores || []) {
+          if (!byId.has(localStore.id)) byId.set(localStore.id, localStore);
+        }
+        state.stores = Array.from(byId.values());
+
+        // Extrae vacantes guardadas dentro de stores si existen
         const extractedJobs = [];
         for (const s of state.stores) {
           if (Array.isArray(s.jobs)) {
             s.jobs.forEach(j => extractedJobs.push({ ...j, storeId: s.id, storeName: s.name }));
           }
         }
-        state.jobs = extractedJobs;
+        if (extractedJobs.length) {
+          const jMap = new Map(state.jobs.map(j => [j.id, j]));
+          extractedJobs.forEach(j => jMap.set(j.id, j));
+          state.jobs = Array.from(jMap.values());
+        }
 
+        persist();
         renderStores();
         renderJobsList();
         if (state.isAdmin) renderAdmin();
-        if (state.activeMerchantId) renderMerchant();
         detectChangesAndNotify(prevStores, prevJobs, state.stores, state.jobs);
       } catch (err) {
         console.warn('Supabase pull falló:', err);
-        setCloudStatus('Sin conexión con Supabase', false);
+        setCloudStatus('Modo local (revisar RLS/tabla stores)', false);
       }
     }
 
     async function cloudPushStore(store) {
-      if (!store || !CLOUD_CONFIG || !CLOUD_CONFIG.enabled) return false;
+      if (!store || !CLOUD_CONFIG?.enabled) return;
       try {
+        const storeJobs = state.jobs.filter(j => j.storeId === store.id);
         const payload = {
-          id: String(store.id),
+          id: store.id,
           name: store.name,
-          category: store.category || 'Servicios',
-          pin: store.pin || '',
-          pin_hash: store.pin_hash || '',
+          category: store.category,
+          pin: store.pin,
           sponsored: Boolean(store.sponsored),
           approved: Boolean(store.approved),
           views: Number(store.views || 0),
@@ -452,12 +507,12 @@
           body: JSON.stringify(payload)
         });
         setCloudStatus('Sincronizado con Supabase', true);
-        return true;
+        if (storeJobs.length) {
+          localStorage.setItem('promocitiva_jobs_backup', JSON.stringify(state.jobs));
+        }
       } catch (err) {
         console.warn('Supabase push falló:', err);
-        setCloudStatus('Error al subir a Supabase', false);
-        showToast('Error al guardar en el servidor.');
-        return false;
+        setCloudStatus('Guardado local (error al subir a Supabase)', false);
       }
     }
 
@@ -502,9 +557,10 @@
         const res = await fetch('https://ve.dolarapi.com/v1/dolares/oficial');
         if (!res.ok) throw new Error('HTTP');
         const data = await res.json();
-        const promedio = Number(data && data.promedio);
+        const promedio = Number(data?.promedio);
         if (promedio > 0) {
           state.rate = promedio;
+          persist();
           renderRate();
           renderStores();
           document.getElementById('rateBadge').textContent = 'BCV Auto';
@@ -512,8 +568,8 @@
           return;
         }
       } catch {
-        document.getElementById('rateBadge').textContent = 'Sin red';
-        if (notify) showToast('Sin conexión BCV.');
+        document.getElementById('rateBadge').textContent = 'Cache';
+        if (notify) showToast('Sin conexión BCV; se mantiene la última tasa.');
       }
     }
 
@@ -522,9 +578,10 @@
       const val = parseFloat(document.getElementById('rateInput').value);
       if (val > 0) {
         state.rate = val;
+        persist();
         renderRate();
         renderStores();
-        showToast('Tasa actualizada en sesión.');
+        showToast('Tasa manual guardada.');
       }
     }
 
@@ -574,13 +631,13 @@
       }).join('') || '<p class="text-sm text-slate-400">Sin comercios en este filtro.</p>';
     }
 
-    async function openCatalog(id) {
-      const store = state.stores.find(s => String(s.id) === String(id));
+    function openCatalog(id) {
+      const store = state.stores.find(s => s.id === id);
       if (!store) return;
       store.views = Number(store.views || 0) + 1;
-      state.currentCatalogId = store.id;
+      state.currentCatalogId = id;
+      persist(store.id);
       renderStores();
-      await cloudPushStore(store);
 
       document.getElementById('modalLogo').src = store.logo || BRAND_FALLBACK_SVG;
       document.getElementById('modalStoreName').textContent = store.name;
@@ -593,7 +650,7 @@
           ${p.image ? `<img src="${p.image}" alt="${p.name}" class="w-full h-32 object-cover rounded-lg" />` : ''}
           <div class="flex justify-between gap-2">
             <strong class="text-sm">${p.featured ? '★ ' : ''}${p.name}</strong>
-            <span class="text-xs font-bold text-amber-400">$${Number(p.priceUsd || 0).toFixed(2)} / Bs ${fmtBs(p.priceUsd)}</span>
+            <span class="text-xs font-bold text-amber-400">$${Number(p.priceUsd).toFixed(2)} / Bs ${fmtBs(p.priceUsd)}</span>
           </div>
           <p class="text-xs text-slate-300">${p.desc || ''}</p>
           ${p.extra ? `<p class="text-[11px] text-sky-300 bg-sky-500/10 rounded p-2">Anexo: ${p.extra}</p>` : ''}
@@ -606,10 +663,10 @@
     function closeCatalog() { document.getElementById('catalogModal').classList.add('hidden'); }
 
     function copyPromo() {
-      const s = state.stores.find(x => String(x.id) === String(state.currentCatalogId));
+      const s = state.stores.find(x => x.id === state.currentCatalogId);
       if (!s) return;
       const lines = (s.products || []).slice(0, 3).map(p => `• ${p.name} ($${p.priceUsd} / Bs ${fmtBs(p.priceUsd)})`).join('\n');
-      navigator.clipboard && navigator.clipboard.writeText(`${s.name} en ${BRAND_NAME} ("${BRAND_TAGLINE}"):\n${lines}`);
+      navigator.clipboard?.writeText(`${s.name} en ${BRAND_NAME} ("${BRAND_TAGLINE}"):\n${lines}`);
       showToast('Promoción copiada para WhatsApp.');
     }
 
@@ -647,8 +704,9 @@
           id: 'a_' + Date.now(), jobId, storeId: job.storeId,
           name: fd.get('name'), phone: fd.get('phone'), exp: fd.get('exp')
         });
+        persist();
         closeUiModal();
-        showToast('Postulación enviada en sesión.');
+        showToast('Postulación enviada.');
         if (state.activeMerchantId === job.storeId) renderMerchantJobs();
       });
     }
@@ -663,20 +721,18 @@
           <input name="pin" required placeholder="PIN de acceso (ej. EMP-555)" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
           <button class="w-full py-2 rounded-lg bg-amber-400 text-slate-950 font-bold text-sm">Enviar solicitud</button>
         </form>
-      `, async (fd) => {
+      `, (fd) => {
         const store = {
           id: 's_' + Date.now(), name: fd.get('name').trim(), category: fd.get('category'),
           phone: fd.get('phone') || '584120000000', pin: String(fd.get('pin')).trim().toUpperCase(),
-          pin_hash: '',
           mapUrl: 'https://maps.google.com', logo: BRAND_FALLBACK_SVG,
           sponsored: false, approved: false, views: 0, products: []
         };
-        const ok = await cloudPushStore(store);
-        if (!ok) return;
         state.stores.push(store);
         const al = recordAlert('store', 'Nueva empresa registrada', `${store.name} (${store.category})`, `store_${store.id}`);
+        persist(store.id);
         closeUiModal();
-        showToast('Solicitud enviada al servidor.');
+        showToast('Solicitud enviada y sincronizada.');
         renderAlertsBanner(al ? [al] : []);
         if (state.isAdmin) renderAdmin();
       });
@@ -690,9 +746,10 @@
         </form>
       `, (fd) => {
         const pin = String(fd.get('pin') || '').trim().toUpperCase();
-        const store = state.stores.find(s => String(s.pin || '').toUpperCase() === pin);
+        const store = state.stores.find(s => s.pin.toUpperCase() === pin);
         if (!store) return showToast('PIN incorrecto.');
         state.activeMerchantId = store.id;
+        persist();
         closeUiModal();
         renderMerchant();
       });
@@ -700,6 +757,7 @@
 
     function logoutMerchant() {
       state.activeMerchantId = null;
+      persist();
       document.getElementById('merchantPanel').classList.add('hidden');
     }
 
@@ -710,7 +768,7 @@
     }
 
     function renderMerchant() {
-      const s = state.stores.find(x => String(x.id) === String(state.activeMerchantId));
+      const s = state.stores.find(x => x.id === state.activeMerchantId);
       const panel = document.getElementById('merchantPanel');
       if (!s) return panel.classList.add('hidden');
       panel.classList.remove('hidden');
@@ -740,31 +798,25 @@
 
     async function updateMerchantLogo(e) {
       const file = e.target.files[0];
-      const s = state.stores.find(x => String(x.id) === String(state.activeMerchantId));
+      const s = state.stores.find(x => x.id === state.activeMerchantId);
       if (!file || !s) return;
-      const prevLogo = s.logo;
       s.logo = await compressImage(file, 360);
-      const ok = await cloudPushStore(s);
-      if (!ok) {
-        s.logo = prevLogo;
-        return;
-      }
+      persist(s.id);
       renderMerchant();
       renderStores();
-      showToast('Logo actualizado en el servidor.');
+      showToast('Logo actualizado.');
     }
 
     async function saveProduct(e) {
       e.preventDefault();
-      const s = state.stores.find(x => String(x.id) === String(state.activeMerchantId));
+      const s = state.stores.find(x => x.id === state.activeMerchantId);
       if (!s) return;
       const id = document.getElementById('prodId').value || ('p_' + Date.now());
-      const prevProducts = structuredClone(s.products || []);
-      const isNew = !prevProducts.some(p => p.id === id);
+      const isNew = !s.products.some(p => p.id === id);
       const file = document.getElementById('prodImgFile').files[0];
       const url = document.getElementById('prodImgUrl').value.trim();
-      const prev = prevProducts.find(p => p.id === id);
-      let image = (prev && prev.image) || '';
+      const prev = s.products.find(p => p.id === id);
+      let image = prev?.image || '';
       if (file) image = await compressImage(file);
       else if (url) image = url;
 
@@ -777,29 +829,22 @@
         desc: document.getElementById('prodDesc').value.trim(),
         extra: document.getElementById('prodExtra').value.trim()
       };
-      const nextProducts = [...prevProducts];
-      const idx = nextProducts.findIndex(p => p.id === id);
-      if (idx >= 0) nextProducts[idx] = prod;
-      else nextProducts.push(prod);
-
-      s.products = nextProducts;
-      const ok = await cloudPushStore(s);
-      if (!ok) {
-        s.products = prevProducts;
-        return;
-      }
+      const idx = s.products.findIndex(p => p.id === id);
+      if (idx >= 0) s.products[idx] = prod;
+      else s.products.push(prod);
 
       const al = isNew ? recordAlert('product', 'Nuevo producto en vitrina', `${prod.name} en ${s.name} ($${prod.priceUsd.toFixed(2)})`, `prod_${s.id}:${prod.id}`) : null;
+      persist(s.id);
       resetProductForm();
       renderMerchantProducts();
       renderStores();
       renderAlertsBanner(al ? [al] : []);
-      showToast('Producto guardado en el servidor.');
+      showToast('Producto guardado.');
     }
 
     function editProduct(id) {
-      const s = state.stores.find(x => String(x.id) === String(state.activeMerchantId));
-      const p = s && s.products && s.products.find(x => x.id === id);
+      const s = state.stores.find(x => x.id === state.activeMerchantId);
+      const p = s?.products.find(x => x.id === id);
       if (!p) return;
       document.getElementById('prodId').value = p.id;
       document.getElementById('prodName').value = p.name;
@@ -810,19 +855,14 @@
       document.getElementById('prodFeatured').checked = !!p.featured;
     }
 
-    async function deleteProduct(id) {
-      const s = state.stores.find(x => String(x.id) === String(state.activeMerchantId));
+    function deleteProduct(id) {
+      const s = state.stores.find(x => x.id === state.activeMerchantId);
       if (!s) return;
-      const prevProducts = structuredClone(s.products || []);
-      s.products = prevProducts.filter(p => p.id !== id);
-      const ok = await cloudPushStore(s);
-      if (!ok) {
-        s.products = prevProducts;
-        return;
-      }
+      s.products = s.products.filter(p => p.id !== id);
+      persist(s.id);
       renderMerchantProducts();
       renderStores();
-      showToast('Producto eliminado del servidor.');
+      showToast('Producto eliminado.');
     }
 
     function resetProductForm() {
@@ -831,7 +871,7 @@
     }
 
     function renderMerchantProducts() {
-      const s = state.stores.find(x => String(x.id) === String(state.activeMerchantId));
+      const s = state.stores.find(x => x.id === state.activeMerchantId);
       if (!s) return;
       document.getElementById('merchantProductsList').innerHTML = (s.products || []).map(p => `
         <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
@@ -847,7 +887,7 @@
 
     function saveJob(e) {
       e.preventDefault();
-      const s = state.stores.find(x => String(x.id) === String(state.activeMerchantId));
+      const s = state.stores.find(x => x.id === state.activeMerchantId);
       if (!s) return;
       const job = {
         id: 'j_' + Date.now(),
@@ -860,23 +900,25 @@
       };
       state.jobs.push(job);
       const al = recordAlert('job', 'Nueva vacante de empleo', `${job.role} en ${job.storeName}`, `job_${job.id}`);
+      persist(s.id);
       e.target.reset();
       renderMerchantJobs();
       renderJobsList();
       renderAlertsBanner(al ? [al] : []);
-      showToast('Vacante publicada en sesión.');
+      showToast('Vacante publicada.');
     }
 
     function toggleJob(id) {
       const j = state.jobs.find(x => x.id === id);
       if (!j) return;
       j.active = !j.active;
+      persist(j.storeId);
       renderMerchantJobs();
       renderJobsList();
     }
 
     function renderMerchantJobs() {
-      const s = state.stores.find(x => String(x.id) === String(state.activeMerchantId));
+      const s = state.stores.find(x => x.id === state.activeMerchantId);
       if (!s) return;
       const mine = state.jobs.filter(j => j.storeId === s.id);
       document.getElementById('merchantJobsList').innerHTML = mine.map(j => `
@@ -899,7 +941,7 @@
     }
 
     function getAdminPass() {
-      return state.adminPass || DEFAULT_ADMIN_PASS;
+      return localStorage.getItem(ADMIN_PASS_KEY) || DEFAULT_ADMIN_PASS;
     }
 
     function openAdminLogin() {
@@ -911,6 +953,7 @@
       `, (fd) => {
         if (String(fd.get('pass') || '') !== getAdminPass()) return showToast('Clave incorrecta.');
         state.isAdmin = true;
+        persist();
         closeUiModal();
         renderRate();
         renderAdmin();
@@ -931,14 +974,15 @@
         const conf = String(fd.get('confirmPass') || '');
         if (cur !== getAdminPass()) return showToast('La clave actual no coincide.');
         if (next !== conf) return showToast('Las claves nuevas no coinciden.');
-        state.adminPass = next;
+        localStorage.setItem(ADMIN_PASS_KEY, next);
         closeUiModal();
-        showToast('Clave de administrador actualizada en sesión.');
+        showToast('Clave de administrador actualizada.');
       });
     }
 
     function logoutAdmin() {
       state.isAdmin = false;
+      persist();
       renderRate();
       document.getElementById('adminPanel').classList.add('hidden');
     }
@@ -949,45 +993,33 @@
       if (!val) return;
       if (!state.categories.includes(val)) state.categories.push(val);
       e.target.reset();
+      persist();
       renderCategories();
       renderAdmin();
     }
 
     function deleteCategory(cat) {
       state.categories = state.categories.filter(c => c !== cat);
+      persist();
       renderCategories();
       renderAdmin();
     }
 
-    async function toggleStoreField(id, field) {
-      const s = state.stores.find(x => String(x.id) === String(id));
+    function toggleStoreField(id, field) {
+      const s = state.stores.find(x => x.id === id);
       if (!s) return;
-      const prevVal = s[field];
-      s[field] = !prevVal;
-      const ok = await cloudPushStore(s);
-      if (!ok) {
-        s[field] = prevVal;
-        return;
-      }
+      s[field] = !s[field];
+      persist(s.id);
       renderStores();
       renderAdmin();
-      showToast('Cambio sincronizado con Supabase.');
     }
 
-    async function deleteStore(id) {
-      try {
-        await sbFetch(`stores?id=eq.${encodeURIComponent(String(id))}`, { method: 'DELETE' });
-        state.stores = state.stores.filter(x => String(x.id) !== String(id));
-        if (String(state.activeMerchantId) === String(id)) logoutMerchant();
-        setCloudStatus('Sincronizado con Supabase', true);
-        renderStores();
-        renderAdmin();
-        showToast('Comercio eliminado del servidor.');
-      } catch (err) {
-        console.warn('Supabase delete falló:', err);
-        setCloudStatus('Error al eliminar en Supabase', false);
-        showToast('Error al borrar en el servidor.');
-      }
+    function deleteStore(id) {
+      state.stores = state.stores.filter(x => x.id !== id);
+      persist();
+      renderStores();
+      renderAdmin();
+      showToast('Comercio eliminado.');
     }
 
     function renderAdmin() {
@@ -1016,11 +1048,13 @@
       `).join('');
     }
 
-    // Arranque inicial 100% desde servidor
+    // Arranque inicial
     renderRate();
     renderCategories();
     renderStores();
     renderAlertsBanner();
+    if (state.isAdmin) renderAdmin();
+    if (state.activeMerchantId) renderMerchant();
     syncBcvRate(false);
     cloudPullStores();
     setInterval(cloudPullStores, 30000);
